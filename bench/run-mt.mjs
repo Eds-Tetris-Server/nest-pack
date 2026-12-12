@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { Worker } from "node:worker_threads";
+import { performance as perf } from "node:perf_hooks";
 import { parseExport, checkLayout, lastSheetUse } from "../src/index.js";
 import { applyFill } from "../src/holes.js";
 import { pack as svgnest } from "../src/packer.js";
@@ -29,6 +30,7 @@ if (holes === "fill" && opt("plan")) {
 }
 
 const helpers = [];
+let finished = 0;     // jobs the helpers finished (passes, in any order: tries counts them in pass order)
 const load = [];
 let job = 0;
 const waiting = new Map();
@@ -39,6 +41,7 @@ for (let i = 0; i < workers - 1; i++) {
     framesOf.delete(id);
     waiting.get(id)(result);
     waiting.delete(id);
+    finished++;
   });
   helpers.push(w);
   load.push(0);
@@ -54,6 +57,7 @@ const run = (task, payload, onFrame) => new Promise((done) => {
 });
 
 const t0 = performance.now();
+const elu0 = perf.eventLoopUtilization();     // how busy the main thread is (handing out passes, scoring and checking answers)
 const elapsed = () => (performance.now() - t0) / 1000;
 const bests = [];
 const onBest = (b) => {
@@ -79,7 +83,7 @@ function finish(note) {
   clearTimeout(hard);
   const at = marks.map((s) => ({ s, ...(bests.filter((b) => b.s <= s).at(-1) || { sheets: null }) }));
   const copies = original.parts.reduce((n, p) => n + p.copies, 0);
-  console.log(JSON.stringify({ job: file.split("/").pop().replace(".json", ""), engine, holes, workers, seed, parts: data.parts.length, copies, firstS: bests[0]?.s ?? null, rejected, cut, bound: !options.noBound, watching, frames, at, bests: bests.length, tries: result?.tries, endS: +elapsed().toFixed(1), ...(note ? { note } : {}) }));
+  console.log(JSON.stringify({ job: file.split("/").pop().replace(".json", ""), engine, holes, workers, seed, parts: data.parts.length, copies, firstS: bests[0]?.s ?? null, rejected, cut, bound: !options.noBound, watching, frames, at, bests: bests.length, tries: result?.tries, finished, mainBusy: +perf.eventLoopUtilization(elu0).utilization.toFixed(2), endS: +elapsed().toFixed(1), ...(note ? { note } : {}) }));
   for (const h of helpers) h.terminate();
   process.exit(0);
 }

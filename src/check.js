@@ -323,20 +323,27 @@ export function lastSheetUse(data, placed) {
  * it. Gives the problems (empty: good), the placed parts (for drawing) and the parts left out. Gaps must be at least
  * `minGap`, by default the export's distance; at 0, parts may touch but not overlap.
  */
-export function checkLayout(data, layout, minGap) {
-  const problems = [];
+// Layouts checkLayout found nothing wrong with (at the export's distance), so a second check of the same object can be
+// skipped (run.js's guard on what the engines give: they check every best themselves first).
+const passed = new WeakSet();
+/** Whether checkLayout passed this very layout object, at the export's distance. */
+export const passedCheck = (layout) => !!layout && typeof layout === "object" && passed.has(layout);
+
+/**
+ * The copies of a layout placed as checkLayout places them (its `placed`), without checking anything: for scoring the
+ * engine's answers before only a would-be best is checked. Placements checkLayout would skip are left out.
+ */
+export function placeLayout(data, layout) {
+  const placements = Array.isArray(layout) ? layout : layout && layout.placements;
+  return Array.isArray(placements) ? placeAll(data, placements, []).placed : [];
+}
+
+// (checkLayout's first half: each placement read, its rules checked and its copy placed)
+function placeAll(data, placements, problems) {
   const byId = new Map(data.parts.map((p) => [p.id, p]));
   const used = new Map();
   const placed = [];
   const W = data.settings.sheet.width, H = data.settings.sheet.height, m = data.settings.sheet.margin;
-  const placements = Array.isArray(layout) ? layout : layout && layout.placements;
-  if (!Array.isArray(placements)) return { problems: ["The layout has no list of placements."], placed, missing: [] };
-  if (!Array.isArray(layout) && layout.settings !== undefined && !sameSettings(layout.settings, data.settings)) {
-    problems.push("The layout was made for another sheet or distance.");
-  }
-  if (JSON.stringify(layout).length > MAX_LAYOUT_TEXT) {
-    problems.push(`The layout is longer than Nest and Sheet layout take (${MAX_LAYOUT_TEXT} characters).`);
-  }
   for (const pl of placements) {
     const part = pl && byId.get(pl.id);
     const label = pl && typeof pl.id === "string" ? `"${pl.id}"` : "A placement";
@@ -372,6 +379,20 @@ export function checkLayout(data, layout, minGap) {
     }
     placed.push(item);
   }
+  return { placed, used };
+}
+
+export function checkLayout(data, layout, minGap) {
+  const problems = [];
+  const placements = Array.isArray(layout) ? layout : layout && layout.placements;
+  if (!Array.isArray(placements)) return { problems: ["The layout has no list of placements."], placed: [], missing: [] };
+  if (!Array.isArray(layout) && layout.settings !== undefined && !sameSettings(layout.settings, data.settings)) {
+    problems.push("The layout was made for another sheet or distance.");
+  }
+  if (JSON.stringify(layout).length > MAX_LAYOUT_TEXT) {
+    problems.push(`The layout is longer than Nest and Sheet layout take (${MAX_LAYOUT_TEXT} characters).`);
+  }
+  const { placed, used } = placeAll(data, placements, problems);
   const d = minGap === undefined ? data.settings.distance : minGap;
   // closer than they may be: by the gap between them, or at a distance of 0 (where touching is fine) by overlapping
   const tooClose = (A, B, g) => (d > TOL ? g < d - TOL : g === 0 && overlaps(A, B));
@@ -408,5 +429,6 @@ export function checkLayout(data, layout, minGap) {
     const n = p.copies - (used.get(p.id) || new Set()).size;
     if (n > 0) missing.push({ id: p.id, count: n });
   }
+  if (!problems.length && minGap === undefined) passed.add(layout);
   return { problems, placed, missing };
 }

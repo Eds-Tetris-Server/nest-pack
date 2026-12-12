@@ -123,3 +123,23 @@ test("packing at a distance of 0 passes the check", async () => {
   assert.ok(result.best);
   for (const l of layouts) assert.deepEqual(checkLayout(data, l).problems, []);
 });
+
+test("placeLayout places copies as checkLayout does; passedCheck only for a layout checkLayout passed", async () => {
+  const { placeLayout, passedCheck } = await import("../src/check.js");
+  const { parseExport } = await import("../src/index.js");
+  const { exportOf, wavePart, lPart } = await import("./helpers.js");
+  const data = parseExport(exportOf([wavePart({ copies: 2 }), lPart()])).data;
+  const at = (p, e) => ({ id: p.id, copy: 0, sheet: 0, check: p.check, ...e });
+  const [w, l] = data.parts;
+  const good = { settings: data.settings, placements: [at(w, { x: 20, y: 20 }), at(w, { copy: 1, x: 300, y: 20, angle: 90, flip: true }), at(l, { x: 20, y: 300, sheet: 1 })] };
+  const check = checkLayout(data, good);
+  assert.deepEqual(check.problems, []);
+  assert.deepEqual(placeLayout(data, good), check.placed);
+  assert.ok(passedCheck(good));
+  const bad = { settings: data.settings, placements: [at(w, { x: 20, y: 20 }), at(w, { copy: 1, x: 21, y: 20 })] };
+  assert.ok(checkLayout(data, bad).problems.length);
+  assert.ok(!passedCheck(bad));
+  const closer = structuredClone(good);
+  checkLayout(data, closer, 0);           // (at another distance: not marked)
+  assert.ok(!passedCheck(closer) && !passedCheck(structuredClone(good)) && !passedCheck(null));
+});

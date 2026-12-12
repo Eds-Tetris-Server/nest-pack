@@ -2,7 +2,7 @@
 // to WebAssembly by engine-sparrow/build-wasm.sh into src/sparrow/). A first pass gives a whole layout within seconds;
 // passes with other seeds and more effort follow, on the helper workers when there are any, and the best one is kept.
 import { partLoops, allowedAngles } from "./format.js";
-import { checkLayout, lastSheetUse } from "./check.js";
+import { checkLayout, lastSheetUse, placeLayout } from "./check.js";
 import { initSync, solve_json, solve_json_watch, fill_json, fill_json_watch } from "./sparrow/glue.js";
 import { WASM } from "./sparrow/wasm.js";
 import { QUIET } from "./packer.js";
@@ -207,11 +207,12 @@ export async function pack(data, options = {}) {
   const { onBest = () => {}, onFrame, onProgress = () => {}, shouldStop = () => false } = options;
   let best = null;           // the best so far, of either job: { score, layout, sheets }
   const offer = (b, layout, tooBig) => {
-    const check = checkLayout(data, layout);
-    if (check.problems.length) return console.warn("nest-pack: a layout with parts in holes failed the check");
-    const s = score(data, layout, check.placed, b.sheets);
+    // (scored from where the copies go, and checked only when it would be the best)
+    const placed = placeLayout(data, layout);
+    const s = score(data, layout, placed, b.sheets);
     if (best && !better(s, best.score)) return;
-    best = { score: s, layout, sheets: b.sheets, bound: boundOf(data, check.placed, b.sheets, s) };
+    if (checkLayout(data, layout).problems.length) return console.warn("nest-pack: a layout with parts in holes failed the check");
+    best = { score: s, layout, sheets: b.sheets, bound: boundOf(data, placed, b.sheets, s) };
     onBest({ ...b, layout, tooBig });
   };
   // The fill first, alone (on a helper, when there are any), then the filled job. Passes of the job as it is alongside
@@ -338,22 +339,23 @@ async function packAll(data, options = {}) {
       if (stepped || !turnable) return { best: null, tries, tooBig: [...new Set(answer.unplaced.map((i) => data.parts[i].id))], none: true };
     }
     const layout = toLayout(data, answer);
-    const check = checkLayout(data, layout);
-    if (!answer.cut && !answer.placements.length) {
-      // (nothing placed yet: the 45° passes are still to come)
+    // Scored from where the copies go (quick), and checked in full only when it would be the best: most answers aren't,
+    // and checking every one kept this worker too busy to hand out passes on many cores (0.5 s an answer on 160 plates).
+    const placed = !answer.cut && !answer.placements.length ? null : placeLayout(data, layout);
+    const s = placed && score(data, layout, placed, answer.sheets);
+    const check = s && (!best || better(s, best.score)) ? checkLayout(data, layout) : null;
+    if (!check) {
+      // (nothing placed yet, the 45° passes still to come; or no better than the best)
     } else if (check.problems.length) {
       rejected++;
       console.warn("nest-pack: a sparrow layout failed the check", check.problems);
     } else {
-      const s = score(data, layout, check.placed, answer.sheets);
-      if (!best || better(s, best.score)) {
-        // (with every sheet there is used, a copy left over may only have found no room)
-        const full = data.settings.maxSheets && answer.sheets >= data.settings.maxSheets;
-        tooBig = full ? [] : [...new Set(answer.unplaced.map((i) => data.parts[i].id))];
-        best = { score: s, layout, sheets: answer.sheets, bound: boundOf(data, check.placed, answer.sheets, s, grownBy) };
-        last = Date.now();
-        onBest({ layout, sheets: answer.sheets, tries, tooBig, engine: "sparrow" });
-      }
+      // (with every sheet there is used, a copy left over may only have found no room)
+      const full = data.settings.maxSheets && answer.sheets >= data.settings.maxSheets;
+      tooBig = full ? [] : [...new Set(answer.unplaced.map((i) => data.parts[i].id))];
+      best = { score: s, layout, sheets: answer.sheets, bound: boundOf(data, placed, answer.sheets, s, grownBy) };
+      last = Date.now();
+      onBest({ layout, sheets: answer.sheets, tries, tooBig, engine: "sparrow" });
     }
     onProgress({ tries, rejected, cut });
     if (Date.now() - last > quietMs || tries >= maxTries || shouldStop()) return { best, tries, tooBig, none: false, sent: next };

@@ -1,6 +1,6 @@
 // The worker shell around the engine. Every layout the engine gives is checked here, whatever the engine, so a layout
 // that fails checkLayout never leaves nest-pack.
-import { checkLayout } from "./check.js";
+import { checkLayout, passedCheck } from "./check.js";
 
 /** Runs one packing: post({ type: "best" | "progress" | "done", ... }) for the host. */
 export async function runMain({ engine, data, quietMs, seed, run, helpers, post, frames, watching, partsInHoles }) {
@@ -12,7 +12,8 @@ export async function runMain({ engine, data, quietMs, seed, run, helpers, post,
     ...(partsInHoles ? { fillHoles: true } : {}),
     helpers,
     onBest: (best) => {
-      const problems = checkLayout(data, best.layout).problems;
+      // (an engine checks its bests itself: a layout object checkLayout already passed isn't checked again)
+      const problems = passedCheck(best.layout) ? [] : checkLayout(data, best.layout).problems;
       if (problems.length) {
         rejected++;
         console.warn("nest-pack: the engine gave a layout that fails the check", problems);
