@@ -92,7 +92,7 @@ page always runs this version of nest-pack.
   The part's frame is mirrored (when `flip`), turned about its origin by `angle` degrees, then moved by (x, y).
 - **DXF** (`dxf.js`): `toDxf(data, layout)` draws the layout to cut from, DXF R2000 in mm: outlines and holes on layers of their
   own, arcs as the export's bulges, splines as clamped `SPLINE`s (a periodic one is clamped by knot insertion; the same curve),
-  every loop closed end to end. Checked with ezdxf (reads and audits clean; every point on the copies `checkLayout` places).
+  every loop closed end to end; each part a block and each copy an `INSERT`, each sheet's edges on `SHEET`. Checked with ezdxf (reads and audits clean; every point on the copies `checkLayout` places).
 
 ## API
 

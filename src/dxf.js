@@ -77,13 +77,18 @@ export function clampSpline(sp) {
   };
 }
 
+/** A block name from a part's id: DXF names can't hold <>/\\":;?*|=`, and the number keeps two ids apart. */
+const blockName = (i, id, flip) => `P${i + 1} ${String(id).replace(/[<>/\\":;?*|=`,\r\n]+/g, "_").slice(0, 200)}${flip ? " (turned over)" : ""}`;
+
 /**
  * The layout as DXF text, one sheet after another along x (`gap` mm apart), or only `sheet` (from 0) at the origin.
  * Throws an Error when the layout breaks a rule (checkLayout's first problem) or names a part the export doesn't have.
- * Options: sheet, gap (50), frame (draw the sheets' edges), zones (draw the no-go zones), labels (each copy's id, at the
- * middle of its box), splineTolerance (mm: write splines as polyline points within it, for software without SPLINE).
+ * Options: sheet, gap (50), blocks (true: each part a block, each copy an INSERT of it, so a copy is one object in a CAD
+ * program; false: every copy's loops written out), frame (true: the sheets' edges), zones (draw the no-go zones), labels
+ * (each copy's id, at the middle of its box), splineTolerance (mm: splines as polyline points within it, for software
+ * without SPLINE).
  */
-export function toDxf(data, layout, { sheet, gap = 50, frame = false, zones = false, labels = false, splineTolerance } = {}) {
+export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = true, zones = false, labels = false, splineTolerance } = {}) {
   const check = checkLayout(data, layout);
   if (check.problems.length) throw new Error(`The layout can't be cut: ${check.problems[0]}`);
   const placements = (Array.isArray(layout) ? layout : layout.placements).filter((p) => sheet === undefined || (p.sheet ?? 0) === sheet);
@@ -93,7 +98,10 @@ export function toDxf(data, layout, { sheet, gap = 50, frame = false, zones = fa
 
   const out = [];
   let handle = FIRST;
-  const entity = (type, layer, sub) => out.push("0", type, "5", (handle++).toString(16).toUpperCase(), "330", MODEL, "100", "AcDbEntity", "8", layer, ...sub);
+  const next = () => (handle++).toString(16).toUpperCase();
+  // (where entities go: model space, or the block being written)
+  let sink = out, owner = MODEL;
+  const entity = (type, layer, sub) => sink.push("0", type, "5", next(), "330", owner, "100", "AcDbEntity", "8", layer, ...sub);
   const polyline = (layer, points, closed) => {
     const codes = ["100", "AcDbPolyline", "90", String(points.length), "70", closed ? "1" : "0", "43", "0"];
     for (const p of points) codes.push("10", num(p.x), "20", num(p.y), ...(p.b ? ["42", num(p.b)] : []));
@@ -109,11 +117,18 @@ export function toDxf(data, layout, { sheet, gap = 50, frame = false, zones = fa
     entity("SPLINE", layer, codes);
   };
 
-  /** One loop of a part, moved as the placement says, as polylines (lines and arcs) and splines. */
-  const loop = (flat, part, place, layer) => {
-    const a = ((place.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), flip = !!place.flip;
-    const dx = place.x + originX(place.sheet ?? 0), dy = place.y;
-    const at = (x, y) => { const X = flip ? part.w - x : x; return { x: X * c - y * s + dx, y: X * s + y * c + dy }; };
+  /** A part's frame moved: turned over (when flip), turned by angle degrees, moved by (dx, dy), as FORMAT.md says. */
+  const mover = (part, flip, angle, dx, dy) => {
+    const a = (angle * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    return (x, y) => { const X = flip ? part.w - x : x; return { x: X * c - y * s + dx, y: X * s + y * c + dy }; };
+  };
+  /** A part's outline and holes, moved by `at`. */
+  const shape = (part, flip, at) => {
+    loop(part.outline, at, flip, DXF_LAYERS.outside);
+    for (const hole of part.holes || []) loop(hole, at, flip, DXF_LAYERS.inside);
+  };
+  /** One loop, as polylines (lines and arcs) and splines. */
+  const loop = (flat, at, flip, layer) => {
     const n = flat.length / 3;
     const pt = (i) => ({ x: flat[3 * (i % n)], y: flat[3 * (i % n) + 1] });
     const curve = (i) => flat[3 * i + 2];
@@ -160,11 +175,34 @@ export function toDxf(data, layout, { sheet, gap = 50, frame = false, zones = fa
     spline(layer, { ...sp, points: moved }, 0);
   };
 
+  // Blocks: a part's shape once (turned over in a second block, for copies that are: no reader has to mirror an INSERT),
+  // each copy an INSERT of it, turned and moved.
+  const defs = [];            // { record, name, text }
+  const blockOf = new Map();
+  const index = new Map(data.parts.map((p, i) => [p.id, i]));
+  const block = (part, flip) => {
+    const key = `${index.get(part.id)} ${flip}`;
+    if (blockOf.has(key)) return blockOf.get(key);
+    const name = blockName(index.get(part.id), part.id, flip), record = next(), text = [];
+    text.push("0", "BLOCK", "5", next(), "330", record, "100", "AcDbEntity", "8", "0", "100", "AcDbBlockBegin", "2", name, "70", "0",
+      "10", "0", "20", "0", "30", "0", "3", name, "1", "");
+    [sink, owner] = [text, record];
+    shape(part, flip, mover(part, flip, 0, 0, 0));
+    [sink, owner] = [out, MODEL];
+    text.push("0", "ENDBLK", "5", next(), "330", record, "100", "AcDbEntity", "8", "0", "100", "AcDbBlockEnd");
+    defs.push({ record, name, text });
+    blockOf.set(key, name);
+    return name;
+  };
   for (const place of placements) {
     const part = parts.get(place.id);
     if (!part) throw new Error(`The layout names a part the export doesn't have: ${place.id}`);
-    loop(part.outline, part, place, DXF_LAYERS.outside);
-    for (const hole of part.holes || []) loop(hole, part, place, DXF_LAYERS.inside);
+    const flip = !!place.flip, angle = place.angle || 0, dx = place.x + originX(place.sheet ?? 0), dy = place.y;
+    if (!blocks) { shape(part, flip, mover(part, flip, angle, dx, dy)); continue; }
+    const name = block(part, flip);
+    // (on layer 0: the outline and holes inside keep their own layers, so hiding one hides only those)
+    entity("INSERT", "0", ["100", "AcDbBlockReference", "2", name, "10", num(dx), "20", num(dy), "30", "0",
+      ...(angle ? ["50", num(angle)] : [])]);
   }
   const used = sheet === undefined ? Math.max(0, ...placements.map((p) => (p.sheet ?? 0) + 1)) : 1;
   const sheetsDrawn = sheet === undefined ? [...Array(used).keys()] : [sheet];
@@ -178,7 +216,7 @@ export function toDxf(data, layout, { sheet, gap = 50, frame = false, zones = fa
     entity("TEXT", DXF_LAYERS.labels, ["100", "AcDbText", "10", num(x), "20", num(y), "30", "0", "40", "5", "1", String(p.id).replace(/[\r\n]+/g, " "),
       "72", "1", "11", num(x), "21", num(y), "31", "0", "100", "AcDbText", "73", "2"]);
   }
-  return skeleton(out, handle).join("\r\n") + "\r\n";
+  return skeleton(out, handle, defs).join("\r\n") + "\r\n";
 }
 
 /** Points along a spline, within tol of it (halving each stretch until its middle is that close). */
@@ -196,7 +234,7 @@ function flatten(sp, tol) {
 }
 
 /** The rest of a DXF R2000 file round the entities: the tables, blocks and objects every reader expects. */
-function skeleton(entities, next) {
+function skeleton(entities, next, defs = []) {
   const layer = (h, name, color) => ["0", "LAYER", "5", h, "330", "2", "100", "AcDbSymbolTableRecord", "100", "AcDbLayerTableRecord",
     "2", name, "70", "0", "62", String(color), "6", "Continuous", "370", "-3", "390", "F"];
   const ltype = (h, name, text) => ["0", "LTYPE", "5", h, "330", "5", "100", "AcDbSymbolTableRecord", "100", "AcDbLinetypeTableRecord",
@@ -223,7 +261,8 @@ function skeleton(entities, next) {
       "2", "Standard", "70", "0"]], ["100", "AcDbDimStyleTable"]),
     ...table("BLOCK_RECORD", "1", [
       ["0", "BLOCK_RECORD", "5", MODEL, "330", "1", "100", "AcDbSymbolTableRecord", "100", "AcDbBlockTableRecord", "2", "*Model_Space"],
-      ["0", "BLOCK_RECORD", "5", PAPER, "330", "1", "100", "AcDbSymbolTableRecord", "100", "AcDbBlockTableRecord", "2", "*Paper_Space"]]),
+      ["0", "BLOCK_RECORD", "5", PAPER, "330", "1", "100", "AcDbSymbolTableRecord", "100", "AcDbBlockTableRecord", "2", "*Paper_Space"],
+      ...defs.map((d) => ["0", "BLOCK_RECORD", "5", d.record, "330", "1", "100", "AcDbSymbolTableRecord", "100", "AcDbBlockTableRecord", "2", d.name])]),
     "0", "ENDSEC",
     "0", "SECTION", "2", "BLOCKS",
     "0", "BLOCK", "5", "20", "330", MODEL, "100", "AcDbEntity", "8", "0", "100", "AcDbBlockBegin", "2", "*Model_Space", "70", "0",
@@ -232,6 +271,7 @@ function skeleton(entities, next) {
     "0", "BLOCK", "5", "1C", "330", PAPER, "100", "AcDbEntity", "67", "1", "8", "0", "100", "AcDbBlockBegin", "2", "*Paper_Space", "70", "0",
     "10", "0", "20", "0", "30", "0", "3", "*Paper_Space", "1", "",
     "0", "ENDBLK", "5", "1D", "330", PAPER, "100", "AcDbEntity", "67", "1", "8", "0", "100", "AcDbBlockEnd",
+    ...defs.flatMap((d) => d.text),
     "0", "ENDSEC",
     "0", "SECTION", "2", "ENTITIES", ...entities, "0", "ENDSEC",
     "0", "SECTION", "2", "OBJECTS",

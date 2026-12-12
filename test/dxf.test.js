@@ -33,6 +33,8 @@ function vertices(e) {
 const near = (a, b, tol = 1e-6) => Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol;
 const dataOf = (parts, settings) => parseExport(exportOf(parts, settings)).data;
 const at = (part, extra) => ({ id: part.id, copy: 0, sheet: 0, check: part.check, ...extra });
+// (every copy's loops written out, no sheet edges: what the tests below look at)
+const FLAT = { blocks: false, frame: false };
 
 test("toDxf: placed as FORMAT.md's table says, flipped arcs turn the other way", () => {
   // FORMAT.md's check table: a part 200 wide, its corner (200, 60)
@@ -44,7 +46,7 @@ test("toDxf: placed as FORMAT.md's table says, flipped arcs turn the other way",
   for (const [place, corner] of cases) {
     // (moved well inside the sheet; the table's points move with it)
     const shift = { x: place.x + 600, y: place.y + 600 };
-    const [poly] = entities(toDxf(data, [at(box, { ...place, ...shift })]));
+    const [poly] = entities(toDxf(data, [at(box, { ...place, ...shift })], FLAT));
     assert.equal(poly.type, "LWPOLYLINE");
     assert.equal(all(poly, 70)[0], 1, "closed");
     const v = vertices(poly);
@@ -59,7 +61,7 @@ test("toDxf: splines stay splines, rational ones keep their weights, every loop 
   const parts = new Map(data.parts.map((p) => [p.id, p]));
   const layout = [at(parts.get("Wave"), { x: 10, y: 10 }), at(parts.get("Disc"), { x: 300, y: 300, angle: 30, flip: true }),
     at(parts.get("Humps"), { x: 500, y: 100, angle: 90 })];
-  const es = entities(toDxf(data, layout));
+  const es = entities(toDxf(data, layout, FLAT));
   const splines = es.filter((e) => e.type === "SPLINE");
   assert.equal(splines.length, 1 + 1 + 4 + 1, "the wave, the periodic hole, four quarters, the humps");
   const disc = splines.filter((e) => all(e, 41).length);
@@ -89,7 +91,7 @@ test("toDxf: splines stay splines, rational ones keep their weights, every loop 
 test("toDxf: splineTolerance writes splines as points within it", () => {
   const data = dataOf([cornerPart()]);
   const humps = data.parts[0];
-  const es = entities(toDxf(data, [at(humps, { x: 100, y: 100 })], { splineTolerance: 0.01 }));
+  const es = entities(toDxf(data, [at(humps, { x: 100, y: 100 })], { ...FLAT, splineTolerance: 0.01 }));
   assert.deepEqual(es.map((e) => e.type), ["LWPOLYLINE", "LWPOLYLINE"]);
   const curve = es.map(vertices).sort((a, b) => b.length - a.length)[0];   // (the other is the straight run back)
   assert.ok(curve.length > 8);
@@ -108,13 +110,13 @@ test("toDxf: sheets side by side, or one; frame, zones and labels on their own l
   const data = parseExport({ ...exportOf([lPart({ copies: 2 })], settings), format: "nest-layout 4" }).data;
   const L = data.parts[0];
   const layout = { placements: [at(L, { x: 100, y: 100 }), at(L, { copy: 1, sheet: 1, x: 100, y: 100 })] };
-  const both = entities(toDxf(data, layout, { frame: true, zones: true, labels: true, gap: 50 }));
+  const both = entities(toDxf(data, layout, { blocks: false, zones: true, labels: true, gap: 50 }));
   const xs = (layer) => both.filter((e) => e.layer === layer).map((e) => Math.min(...vertices(e).map((v) => v.x)));
   assert.deepEqual(xs(DXF_LAYERS.outside), [100, 550]);
   assert.deepEqual(xs(DXF_LAYERS.sheet), [0, 450]);
   assert.equal(xs(DXF_LAYERS.zones).length, 2);
   assert.deepEqual(both.filter((e) => e.type === "TEXT").map((e) => e.codes.find(([c]) => c === 1)[1]), ["L", "L"]);
-  const one = entities(toDxf(data, layout, { sheet: 1 }));
+  const one = entities(toDxf(data, layout, { ...FLAT, sheet: 1 }));
   assert.deepEqual(one.map((e) => [e.layer, Math.min(...vertices(e).map((v) => v.x))]), [[DXF_LAYERS.outside, 100]]);
   assert.throws(() => toDxf(data, [at(L, { x: 100, y: 100 }), at(L, { copy: 1, x: 105, y: 100 })]), /can't be cut/);
   // numbers as plain decimals, unique handles, and the end of file
@@ -140,4 +142,52 @@ test("clampSpline: the same curve, clamped, for periodic and rational splines", 
     const end = splineAt(sp, 0);
     assert.ok(Math.hypot(c.points[0] - end.x, c.points[1] - end.y) < 1e-9, "starts on its first control point");
   }
+});
+
+/** The BLOCKS section's blocks: name -> their entities, as entities() gives them. */
+function blocksOf(text) {
+  const lines = text.split("\r\n"), pairs = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([+lines[i], lines[i + 1]]);
+  const out = new Map();
+  let name = null, list = null, cur = null;
+  for (const [c, v] of pairs) {
+    if (c === 0 && v === "BLOCK") { name = null; list = []; cur = null; continue; }
+    if (c === 0 && v === "ENDBLK") { if (name && !name.startsWith("*")) out.set(name, list); list = null; continue; }
+    if (!list) continue;
+    if (c === 0) { cur = { type: v, codes: [] }; list.push(cur); continue; }
+    if (cur) cur.codes.push([c, v]);
+    else if (c === 2) name = v;
+  }
+  for (const es of out.values()) for (const e of es) e.layer = e.codes.find(([c]) => c === 8)[1];
+  return out;
+}
+
+test("toDxf blocks: a part once (turned over in another), its copies INSERTs; the same drawing as written out", () => {
+  const data = dataOf([wavePart({ copies: 3 }), rationalDisc({ copies: 2 }), lPart({ copies: 2 })]);
+  const P = new Map(data.parts.map((p) => [p.id, p]));
+  const layout = [at(P.get("Wave"), { x: 10, y: 10 }), at(P.get("Wave"), { copy: 1, x: 400, y: 150, angle: 123, flip: true }),
+    at(P.get("Wave"), { copy: 2, sheet: 1, x: 20, y: 300, angle: 270 }), at(P.get("Disc"), { x: 300, y: 330, angle: 30, flip: true }),
+    at(P.get("Disc"), { copy: 1, x: 650, y: 400 }), at(P.get("L"), { x: 700, y: 30, angle: 90 }), at(P.get("L"), { copy: 1, sheet: 1, x: 500, y: 300 })];
+  const text = toDxf(data, layout, { frame: false });
+  const blocks = blocksOf(text), inserts = entities(text);
+  assert.deepEqual(inserts.map((e) => e.type), Array(7).fill("INSERT"));
+  assert.equal(blocks.size, 5, "Wave, Wave turned over, Disc, Disc turned over, L");
+  // each INSERT's block, turned and moved, gives the entities the written-out drawing has, point for point
+  const key = (e, move) => {
+    const xs = all(e, 10), ys = all(e, 20);
+    return [e.type, e.layer, all(e, 42).join(), all(e, 40).join(), all(e, 41).join(),
+      xs.map((x, i) => { const p = move(x, ys[i]); return `${p.x.toFixed(4)},${p.y.toFixed(4)}`; }).join(" ")].join("|");
+  };
+  const expanded = inserts.flatMap((ins) => {
+    const name = ins.codes.find(([c]) => c === 2)[1], [x] = all(ins, 10), [y] = all(ins, 20), a = ((all(ins, 50)[0] || 0) * Math.PI) / 180;
+    return blocks.get(name).map((e) => key(e, (px, py) => ({ x: px * Math.cos(a) - py * Math.sin(a) + x, y: px * Math.sin(a) + py * Math.cos(a) + y })));
+  }).sort();
+  const flat = entities(toDxf(data, layout, FLAT)).map((e) => key(e, (x, y) => ({ x, y }))).sort();
+  assert.equal(expanded.length, flat.length);
+  assert.deepEqual(expanded, flat);
+  // unique handles there too, and the sheet edges by default
+  const lines = text.split("\r\n"), handles = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) if (lines[i] === "5" || lines[i] === "105") handles.push(lines[i + 1]);
+  assert.equal(new Set(handles).size, handles.length);
+  assert.equal(entities(toDxf(data, layout)).filter((e) => e.layer === DXF_LAYERS.sheet).length, 2);
 });

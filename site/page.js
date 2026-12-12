@@ -318,7 +318,7 @@ $("nestdxf").addEventListener("click", () => {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-  $("nestcopied").textContent = "DXF saved: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first), in mm.";
+  $("nestcopied").textContent = "DXF saved, in mm: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first), the sheets' edges on SHEET (not to cut).";
 });
 
 fromHash();

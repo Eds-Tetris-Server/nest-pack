@@ -98,6 +98,9 @@ export interface DxfOptions {
   /** mm between sheets side by side. Default 50. */
   gap?: number;
   /** Draw each sheet's edges (layer SHEET). */
+  /** Parts as blocks, each copy an INSERT of its part's (default true); false: every copy's loops written out. */
+  blocks?: boolean;
+  /** Each sheet's edges, on the SHEET layer (default true). */
   frame?: boolean;
   /** Draw the no-go zones (layer NO-GO). */
   zones?: boolean;

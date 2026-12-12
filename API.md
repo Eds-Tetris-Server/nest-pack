@@ -171,19 +171,23 @@ the end of the last sheet. The others are about the last sheet: its number, the 
 The layout as a DXF drawing to cut from: every placed copy's outline and holes, in mm, DXF R2000 (`AC1015`). Lines and arcs
 are `LWPOLYLINE`s with the export's own bulges; splines stay `SPLINE`s, exact, each written clamped (it starts and ends on its
 end points, which every reader handles) and joined to its neighbours end to end, so every loop is closed. Copies are placed as
-[FORMAT.md says](FORMAT.md#placing-a-part); sheets lie side by side along x, sheet 0 at the origin.
+[FORMAT.md says](FORMAT.md#placing-a-part); sheets lie side by side along x, sheet 0 at the origin. Each part is a block (its
+outline and holes, in its own frame; a part turned over has a second block, drawn turned over), and each copy an `INSERT` of
+it on layer `0`, turned by its angle and moved: one object per copy in a CAD program, and a part's shape written once.
 
 | Layer (`DXF_LAYERS`) | |
 | --- | --- |
 | `CUT-OUTSIDE` (`outside`) | The parts' outlines. |
 | `CUT-INSIDE` (`inside`) | Their holes: cut these first. |
-| `SHEET`, `NO-GO`, `LABEL` | Only with the options below, for looking at: don't cut them. |
+| `SHEET` | Each sheet's edges (`frame`), to see where a sheet starts and ends: don't cut it. |
+| `NO-GO`, `LABEL` | Only with the options below, for looking at: don't cut them. |
 
 | Option | Default | |
 | --- | --- | --- |
 | `sheet` | every sheet | Only this sheet (from 0), at the origin: one file per sheet. |
 | `gap` | 50 | mm between sheets side by side. |
-| `frame` | `false` | Each sheet's edges, on `SHEET`. |
+| `blocks` | `true` | Parts as blocks, copies as `INSERT`s. `false`: every copy's loops written out, for software that doesn't read blocks. |
+| `frame` | `true` | Each sheet's edges, on `SHEET`. |
 | `zones` | `false` | The no-go zones, on `NO-GO` (as straight pieces). |
 | `labels` | `false` | Each copy's id at the middle of its box, 5 mm text, on `LABEL`. |
 | `splineTolerance` | | mm: splines as polyline points within this, for software that can't read DXF splines. |
