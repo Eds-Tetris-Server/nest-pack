@@ -27,7 +27,7 @@ this repo and that document are the two places they live; the files here are wha
 ## Website
 
 https://itsjupiter21.github.io/nest-pack/ : paste the export from Nest's External tab (or open Nest's Link,
-`#nest=<export>`), nest it, and copy the layout back into Nest. Everything runs in the browser. The page is
+`#nest=<export>`), nest it, and copy the layout back into Nest, or download it as a DXF to cut from. Everything runs in the browser. The page is
 `index.html` and `site/` (`demo.json` and `demo-texas.json`: the demos; Texas and Rhode Island (its mainland) are US Census Bureau outlines, public domain) in this repo, served by GitHub Pages from `master` (root); it loads `src/` as it is, so the
 page always runs this version of nest-pack.
 
@@ -90,6 +90,9 @@ page always runs this version of nest-pack.
 - **The layout** is what Sheet layout's "Layout" parameter takes, as JSON:
   `{ "settings": <the export's, as they were>, "placements": [{ "id", "copy", "sheet", "x", "y", "angle", "flip"?, "check" }] }`.
   The part's frame is mirrored (when `flip`), turned about its origin by `angle` degrees, then moved by (x, y).
+- **DXF** (`dxf.js`): `toDxf(data, layout)` draws the layout to cut from, DXF R2000 in mm: outlines and holes on layers of their
+  own, arcs as the export's bulges, splines as clamped `SPLINE`s (a periodic one is clamped by knot insertion; the same curve),
+  every loop closed end to end. Checked with ezdxf (reads and audits clean; every point on the copies `checkLayout` places).
 
 ## API
 

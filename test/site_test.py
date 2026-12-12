@@ -159,6 +159,19 @@ async def steps(browser, url, export, seconds):
     yield "the demo loads, with part names, and nests", (bool(demo) and demo.get("type") != "timeout" and demo["problems"] == []
         and await browser.js("JSON.parse(document.getElementById('nestin').value).parts.every((p) => /[A-Za-z]/.test(p.id))"))
     await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+    # Download DXF: the click makes a .dxf link to the layout's drawing (caught here, not saved)
+    yield "Download DXF saves the layout as a DXF", await browser.js("""(async () => {
+      const button = document.getElementById('nestdxf');
+      if (button.disabled) return 'disabled';
+      let link = null, blob = null;
+      const click = HTMLAnchorElement.prototype.click, make = URL.createObjectURL;
+      HTMLAnchorElement.prototype.click = function () { link = this; };
+      URL.createObjectURL = (b) => { blob = b; return make(b); };
+      try { button.click(); } finally { HTMLAnchorElement.prototype.click = click; URL.createObjectURL = make; }
+      if (!link || !blob || !/\\.dxf$/.test(link.download)) return 'no link';
+      const text = await blob.text();
+      return text.startsWith('0\\r\\nSECTION\\r\\n2\\r\\nHEADER') && text.includes('CUT-OUTSIDE') && text.endsWith('EOF\\r\\n')
+        || text.slice(0, 80); })()""")
     await browser.js(paste("hello"))
     yield "text that is not an export: a message", await browser.js(
         "!document.getElementById('nestproblem').hidden && document.getElementById('nestcard').hidden")

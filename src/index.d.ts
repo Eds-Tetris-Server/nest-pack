@@ -90,6 +90,25 @@ export function svg(data: ExportData, placed: PlacedPart[], sheets: number, from
 /** A frame of startNesting's onFrame as one <svg>: overlapping parts get class "hot", where they overlap class "clash". */
 export function frameSvg(data: ExportData, frame: Frame): string;
 
+/** The layers toDxf draws on. */
+export const DXF_LAYERS: { outside: "CUT-OUTSIDE"; inside: "CUT-INSIDE"; sheet: "SHEET"; zones: "NO-GO"; labels: "LABEL" };
+export interface DxfOptions {
+  /** Only this sheet (from 0), at the origin. Without it, every sheet, side by side along x. */
+  sheet?: number;
+  /** mm between sheets side by side. Default 50. */
+  gap?: number;
+  /** Draw each sheet's edges (layer SHEET). */
+  frame?: boolean;
+  /** Draw the no-go zones (layer NO-GO). */
+  zones?: boolean;
+  /** Write each copy's id at the middle of its box (layer LABEL). */
+  labels?: boolean;
+  /** mm: write splines as polyline points within this, for software that can't read DXF splines. */
+  splineTolerance?: number;
+}
+/** The layout as DXF text (R2000, mm) to cut from. Throws when the layout breaks a rule. */
+export function toDxf(data: ExportData, layout: Layout | Placement[], options?: DxfOptions): string;
+
 export interface Best {
     layout: Layout;
     sheets: number;

@@ -5,7 +5,7 @@ back better and better [layouts](FORMAT.md#the-layout). This file is the whole p
 [nest-pack page](https://itsjupiter21.github.io/nest-pack/) uses only what is promised here, so your tool can do all that it does.
 
 - [Quick start](#quick-start) · [Installing](#installing) · [What stays the same](#what-stays-the-same)
-- [`parseExport`](#parseexport) · [`startNesting`](#startnesting) · [`checkLayout`](#checklayout) · [`svg`](#svg) · [`lastSheetUse`](#lastsheetuse) · [`canWatch`](#canwatch)
+- [`parseExport`](#parseexport) · [`startNesting`](#startnesting) · [`checkLayout`](#checklayout) · [`svg`](#svg) · [`lastSheetUse`](#lastsheetuse) · [`toDxf`](#todxf) · [`canWatch`](#canwatch)
 - [Watching it work](#watching-it-work) · [Without workers](#without-workers) · [Everything else](#everything-else) · [Common problems](#common-problems)
 
 The parts and layouts themselves are described in [`FORMAT.md`](FORMAT.md). Types are in [`src/index.d.ts`](src/index.d.ts).
@@ -163,6 +163,35 @@ Sizes are in mm by `viewBox`, so the picture fills its container. Style it yours
 
 How full it is. `efficiency` (0 to 1) is for the whole layout: the parts' area over the sheet area used, without no-go zones and without the free strip at
 the end of the last sheet. The others are about the last sheet: its number, the share of its area covered, the share of its width used, and the mm free at its right.
+
+## toDxf
+
+`toDxf(data, layout, options?)` → text
+
+The layout as a DXF drawing to cut from: every placed copy's outline and holes, in mm, DXF R2000 (`AC1015`). Lines and arcs
+are `LWPOLYLINE`s with the export's own bulges; splines stay `SPLINE`s, exact, each written clamped (it starts and ends on its
+end points, which every reader handles) and joined to its neighbours end to end, so every loop is closed. Copies are placed as
+[FORMAT.md says](FORMAT.md#placing-a-part); sheets lie side by side along x, sheet 0 at the origin.
+
+| Layer (`DXF_LAYERS`) | |
+| --- | --- |
+| `CUT-OUTSIDE` (`outside`) | The parts' outlines. |
+| `CUT-INSIDE` (`inside`) | Their holes: cut these first. |
+| `SHEET`, `NO-GO`, `LABEL` | Only with the options below, for looking at: don't cut them. |
+
+| Option | Default | |
+| --- | --- | --- |
+| `sheet` | every sheet | Only this sheet (from 0), at the origin: one file per sheet. |
+| `gap` | 50 | mm between sheets side by side. |
+| `frame` | `false` | Each sheet's edges, on `SHEET`. |
+| `zones` | `false` | The no-go zones, on `NO-GO` (as straight pieces). |
+| `labels` | `false` | Each copy's id at the middle of its box, 5 mm text, on `LABEL`. |
+| `splineTolerance` | | mm: splines as polyline points within this, for software that can't read DXF splines. |
+
+It throws an Error (its message is for the user) when `checkLayout` finds a problem: a layout that breaks a rule isn't cut. The
+drawing is the export's shapes, so it is only as right as they are: parts cut straight through. A part the feature
+[didn't write as it is](featurescript/README.md#external-tab) (rounded across its thickness: its cut at half thickness; no flat
+faces: its rectangle) comes out as written.
 
 ## canWatch
 

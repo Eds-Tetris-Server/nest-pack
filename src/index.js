@@ -6,6 +6,7 @@ export { checkLayout, lastSheetUse, place, gap, gapEveryPiece, area, box, MAX_LA
 export { QUIET, LEVELS, EARLIER_SHEETS } from "./packer.js";
 export { svg } from "./draw.js";
 export { frameSvg } from "./frame.js";
+export { toDxf, DXF_LAYERS } from "./dxf.js";
 
 /**
  * Packs on this thread (Node, or a worker of the host's own), with the same engine as startNesting: until quietMs passes without

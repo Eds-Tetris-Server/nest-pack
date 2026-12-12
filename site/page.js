@@ -1,7 +1,7 @@
 // The nest-pack page: paste the export from Nest's External tab (or open its Link), nest it with nest-pack (../src/,
 // the same files as the package), show the best layout so far.
 // (only what API.md promises, so any other tool can do all this page does: test/api-doc.test.js)
-import { parseExport, startNesting, canWatch, checkLayout, lastSheetUse, svg, frameSvg } from "../src/index.js";
+import { parseExport, startNesting, canWatch, checkLayout, lastSheetUse, svg, frameSvg, toDxf } from "../src/index.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -145,6 +145,7 @@ function showBest() {
   const text = JSON.stringify(best.layout);
   $("nestout").value = check.problems.length ? "" : text;
   $("nestcopy").disabled = !!check.problems.length;
+  $("nestdxf").disabled = !!check.problems.length;
   $("nestcopied").textContent = "";
   const list = $("nestmissing");
   list.replaceChildren();
@@ -202,6 +203,7 @@ function start() {
   $("nestview").innerHTML = svg(data, [], 1);
   $("nestout").value = "";
   $("nestcopy").disabled = true;
+  $("nestdxf").disabled = true;
   $("nestmissing").hidden = true;
   $("nestcard").hidden = false;
   // Watch it work: a section, closed at first. Frames come from one helper's passes only while it is open (the others
@@ -297,6 +299,26 @@ $("nestcopy").addEventListener("click", async () => {
     try { copied = document.execCommand("copy"); } catch { copied = false; }
     $("nestcopied").textContent = copied ? "Copied. Paste it into Layout in Nest's External tab." : "Selected: copy it with Ctrl+C (or hold it and Copy).";
   }
+});
+
+// The layout as a DXF to cut from: every sheet side by side, outlines and holes on layers of their own (toDxf, API.md).
+$("nestdxf").addEventListener("click", () => {
+  if (!best || !data) return;
+  let text;
+  try {
+    text = toDxf(data, best.layout);
+  } catch (error) {
+    $("nestcopied").textContent = error.message;
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type: "application/dxf" }));
+  link.download = `nest-pack ${best.sheets} ${best.sheets === 1 ? "sheet" : "sheets"}.dxf`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  $("nestcopied").textContent = "DXF saved: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first), in mm.";
 });
 
 fromHash();

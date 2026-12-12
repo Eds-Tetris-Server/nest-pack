@@ -1,0 +1,243 @@
+// A layout as a DXF drawing to cut from: every placed copy's outline and holes, exact (lines, arcs with their bulges,
+// splines as splines), in mm, sheet by sheet. DXF R2000 (AC1015), the oldest version with LWPOLYLINE and SPLINE.
+
+import { checkLayout } from "./check.js";
+import { splineAt } from "./format.js";
+import { zoneLoops } from "./zones.js";
+
+/** Layers: what is cut on the outside of parts, what inside them (cut first), and what is only for looking at. */
+export const DXF_LAYERS = { outside: "CUT-OUTSIDE", inside: "CUT-INSIDE", sheet: "SHEET", zones: "NO-GO", labels: "LABEL" };
+
+// (handles: the fixed ones of the skeleton below; entities count up from FIRST)
+const MODEL = "1F", PAPER = "1B", FIRST = 0x100;
+
+/** A number for DXF: to 0.000001 mm, never "-0" or an exponent. */
+function num(v) {
+  const r = Math.round(v * 1e6) / 1e6;
+  if (r === 0) return "0";
+  const t = r.toFixed(6).replace(/\.?0+$/, "");
+  return t;
+}
+
+/** A knot or weight: 12 significant digits (they are no lengths: six decimals could move a rational curve). */
+function fine(v) {
+  const t = +v.toPrecision(12);
+  if (t === 0) return "0";
+  return Math.abs(t) < 1e-6 ? t.toFixed(18).replace(/0+$/, "") : String(t);   // (String writes an exponent below 1e-6)
+}
+
+/** Is it clamped: does the curve start and end on its first and last control points? */
+function clamped({ degree, knots }) {
+  const a = knots.slice(0, degree + 1), b = knots.slice(-degree - 1);
+  return a.every((k) => k === a[0]) && b.every((k) => k === b[0]);
+}
+
+/**
+ * The same curve as a clamped spline (it starts and ends on its first and last control points, over the export's 0 to 1),
+ * by inserting knots at 0 and 1 until each is there `degree` times (Boehm), then dropping what lies outside. Many DXF
+ * readers take a spline's ends to be its end points, whatever its knots, and get an unclamped one (a periodic loop) wrong.
+ */
+export function clampSpline(sp) {
+  if (clamped(sp)) return sp;
+  const p = sp.degree;
+  let U = sp.knots.slice();
+  let P = [];
+  for (let i = 0; i < sp.points.length / 2; i++) {
+    const w = sp.weights ? sp.weights[i] : 1;
+    P.push([sp.points[2 * i] * w, sp.points[2 * i + 1] * w, w]);
+  }
+  const a = U[p], b = U[P.length];
+  const insert = (u) => {
+    let k = p;
+    for (let i = p; i < P.length; i++) if (U[i] <= u) k = i;
+    const Q = [];
+    for (let i = 0; i <= P.length; i++) {
+      if (i <= k - p) Q.push(P[i]);
+      else if (i > k) Q.push(P[i - 1]);
+      else {
+        const al = (u - U[i]) / (U[i + p] - U[i]);
+        Q.push(P[i].map((v, c) => al * v + (1 - al) * P[i - 1][c]));
+      }
+    }
+    U.splice(k + 1, 0, u);
+    P = Q;
+  };
+  const times = (u) => U.filter((k) => k === u).length;
+  while (times(a) < p) insert(a);
+  while (times(b) < p) insert(b);
+  const s = U.indexOf(a), t = U.indexOf(b);
+  const knots = [a, ...U.slice(s, t + p), b];
+  const ctrl = P.slice(s - 1, t);
+  const rational = !!sp.weights;
+  return {
+    degree: p,
+    knots,
+    points: ctrl.flatMap(([x, y, w]) => [x / w, y / w]),
+    ...(rational ? { weights: ctrl.map(([, , w]) => w) } : {}),
+  };
+}
+
+/**
+ * The layout as DXF text, one sheet after another along x (`gap` mm apart), or only `sheet` (from 0) at the origin.
+ * Throws an Error when the layout breaks a rule (checkLayout's first problem) or names a part the export doesn't have.
+ * Options: sheet, gap (50), frame (draw the sheets' edges), zones (draw the no-go zones), labels (each copy's id, at the
+ * middle of its box), splineTolerance (mm: write splines as polyline points within it, for software without SPLINE).
+ */
+export function toDxf(data, layout, { sheet, gap = 50, frame = false, zones = false, labels = false, splineTolerance } = {}) {
+  const check = checkLayout(data, layout);
+  if (check.problems.length) throw new Error(`The layout can't be cut: ${check.problems[0]}`);
+  const placements = (Array.isArray(layout) ? layout : layout.placements).filter((p) => sheet === undefined || (p.sheet ?? 0) === sheet);
+  const parts = new Map(data.parts.map((p) => [p.id, p]));
+  const { width, height } = data.settings.sheet;
+  const originX = (s) => (sheet === undefined ? s * (width + gap) : 0);
+
+  const out = [];
+  let handle = FIRST;
+  const entity = (type, layer, sub) => out.push("0", type, "5", (handle++).toString(16).toUpperCase(), "330", MODEL, "100", "AcDbEntity", "8", layer, ...sub);
+  const polyline = (layer, points, closed) => {
+    const codes = ["100", "AcDbPolyline", "90", String(points.length), "70", closed ? "1" : "0", "43", "0"];
+    for (const p of points) codes.push("10", num(p.x), "20", num(p.y), ...(p.b ? ["42", num(p.b)] : []));
+    entity("LWPOLYLINE", layer, codes);
+  };
+  const spline = (layer, s, flag) => {
+    const n = s.points.length / 2, rational = !!s.weights;
+    const codes = ["100", "AcDbSpline", "210", "0", "220", "0", "230", "1", "70", String(8 + (rational ? 4 : 0) + flag),
+      "71", String(s.degree), "72", String(s.knots.length), "73", String(n), "74", "0", "42", "0.0000001", "43", "0.0000001"];
+    for (const k of s.knots) codes.push("40", fine(k));
+    if (rational) for (const w of s.weights) codes.push("41", fine(w));
+    for (let i = 0; i < n; i++) codes.push("10", num(s.points[2 * i]), "20", num(s.points[2 * i + 1]), "30", "0");
+    entity("SPLINE", layer, codes);
+  };
+
+  /** One loop of a part, moved as the placement says, as polylines (lines and arcs) and splines. */
+  const loop = (flat, part, place, layer) => {
+    const a = ((place.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), flip = !!place.flip;
+    const dx = place.x + originX(place.sheet ?? 0), dy = place.y;
+    const at = (x, y) => { const X = flip ? part.w - x : x; return { x: X * c - y * s + dx, y: X * s + y * c + dy }; };
+    const n = flat.length / 3;
+    const pt = (i) => ({ x: flat[3 * (i % n)], y: flat[3 * (i % n) + 1] });
+    const curve = (i) => flat[3 * i + 2];
+    if (n === 1) { // a closed spline on its own
+      writeSpline(flat[2], pt(0), pt(0), at, layer, true);
+      return;
+    }
+    const hasSpline = [...Array(n).keys()].some((i) => typeof curve(i) === "object");
+    if (!hasSpline) {
+      polyline(layer, [...Array(n).keys()].map((i) => ({ ...at(pt(i).x, pt(i).y), b: flip ? -curve(i) : curve(i) })), true);
+      return;
+    }
+    // Start the run at a spline's end, so each polyline is the stretch between two splines.
+    const start = [...Array(n).keys()].find((i) => typeof curve(i) === "object");
+    let run = [];
+    for (let k = 1; k <= n; k++) {
+      const i = (start + k) % n;
+      if (typeof curve(i) === "object") {
+        if (run.length) { run.push({ ...at(pt(i).x, pt(i).y), b: 0 }); if (run.length > 1) polyline(layer, run, false); }
+        run = [];
+        writeSpline(curve(i), pt(i), pt(i + 1), at, layer, 0);
+      } else {
+        run.push({ ...at(pt(i).x, pt(i).y), b: flip ? -curve(i) : curve(i) });
+      }
+    }
+  };
+
+  /** A spline moved; its ends snapped onto the loop's own points when it is clamped (they match to 0.005 mm). */
+  const writeSpline = (sp, from, to, at, layer, closed) => {
+    if (splineTolerance) {
+      const pts = flatten(sp, splineTolerance);
+      pts[0] = from; pts[pts.length - 1] = to;
+      if (closed) pts.pop();
+      polyline(layer, pts.map((p) => at(p.x, p.y)), !!closed);
+      return;
+    }
+    // (clamped, a spline starts and ends on its end points: a closed loop of one is closed by its ends meeting, so no flag)
+    sp = clampSpline(sp);
+    const points = sp.points.slice();
+    points[0] = from.x; points[1] = from.y;
+    points[points.length - 2] = to.x; points[points.length - 1] = to.y;
+    const moved = [];
+    for (let i = 0; i < points.length; i += 2) { const p = at(points[i], points[i + 1]); moved.push(p.x, p.y); }
+    spline(layer, { ...sp, points: moved }, 0);
+  };
+
+  for (const place of placements) {
+    const part = parts.get(place.id);
+    if (!part) throw new Error(`The layout names a part the export doesn't have: ${place.id}`);
+    loop(part.outline, part, place, DXF_LAYERS.outside);
+    for (const hole of part.holes || []) loop(hole, part, place, DXF_LAYERS.inside);
+  }
+  const used = sheet === undefined ? Math.max(0, ...placements.map((p) => (p.sheet ?? 0) + 1)) : 1;
+  const sheetsDrawn = sheet === undefined ? [...Array(used).keys()] : [sheet];
+  if (frame) for (const s of sheetsDrawn) {
+    const x = originX(s);
+    polyline(DXF_LAYERS.sheet, [{ x, y: 0 }, { x: x + width, y: 0 }, { x: x + width, y: height }, { x, y: height }], true);
+  }
+  if (zones) for (const s of sheetsDrawn) for (const z of zoneLoops(data, s)) polyline(DXF_LAYERS.zones, z.map((p) => ({ x: p.x + originX(s), y: p.y })), true);
+  if (labels) for (const p of check.placed.filter((q) => sheet === undefined || q.sheet === sheet)) {
+    const x = (p.box.x0 + p.box.x1) / 2 + originX(p.sheet), y = (p.box.y0 + p.box.y1) / 2;
+    entity("TEXT", DXF_LAYERS.labels, ["100", "AcDbText", "10", num(x), "20", num(y), "30", "0", "40", "5", "1", String(p.id).replace(/[\r\n]+/g, " "),
+      "72", "1", "11", num(x), "21", num(y), "31", "0", "100", "AcDbText", "73", "2"]);
+  }
+  return skeleton(out, handle).join("\r\n") + "\r\n";
+}
+
+/** Points along a spline, within tol of it (halving each stretch until its middle is that close). */
+function flatten(sp, tol) {
+  const pts = [splineAt(sp, 0)];
+  const walk = (u0, p0, u1, p1, depth) => {
+    const um = (u0 + u1) / 2, pm = splineAt(sp, um);
+    const mid = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
+    if (depth >= 3 && (Math.hypot(pm.x - mid.x, pm.y - mid.y) <= tol || depth > 18)) { pts.push(p1); return; }
+    walk(u0, p0, um, pm, depth + 1);
+    walk(um, pm, u1, p1, depth + 1);
+  };
+  walk(0, pts[0], 1, splineAt(sp, 1), 0);
+  return pts;
+}
+
+/** The rest of a DXF R2000 file round the entities: the tables, blocks and objects every reader expects. */
+function skeleton(entities, next) {
+  const layer = (h, name, color) => ["0", "LAYER", "5", h, "330", "2", "100", "AcDbSymbolTableRecord", "100", "AcDbLayerTableRecord",
+    "2", name, "70", "0", "62", String(color), "6", "Continuous", "370", "-3", "390", "F"];
+  const ltype = (h, name, text) => ["0", "LTYPE", "5", h, "330", "5", "100", "AcDbSymbolTableRecord", "100", "AcDbLinetypeTableRecord",
+    "2", name, "70", "0", "3", text, "72", "65", "73", "0", "40", "0"];
+  const table = (name, h, records, extra = []) => ["0", "TABLE", "2", name, "5", h, "330", "0", "100", "AcDbSymbolTable", "70", String(records.length ? 1 : 0), ...extra, ...records.flat(), "0", "ENDTAB"];
+  const L = DXF_LAYERS;
+  return [
+    "0", "SECTION", "2", "HEADER",
+    "9", "$ACADVER", "1", "AC1015", "9", "$HANDSEED", "5", next.toString(16).toUpperCase(),
+    "9", "$INSUNITS", "70", "4", "9", "$MEASUREMENT", "70", "1",
+    "0", "ENDSEC",
+    "0", "SECTION", "2", "CLASSES", "0", "ENDSEC",
+    "0", "SECTION", "2", "TABLES",
+    ...table("VPORT", "8", []),
+    ...table("LTYPE", "5", [ltype("14", "ByBlock", ""), ltype("15", "ByLayer", ""), ltype("16", "Continuous", "Solid line")]),
+    ...table("LAYER", "2", [layer("30", "0", 7), layer("31", L.outside, 1), layer("32", L.inside, 5), layer("33", L.sheet, 8),
+      layer("34", L.zones, 9), layer("35", L.labels, 3)]),
+    ...table("STYLE", "3", [["0", "STYLE", "5", "11", "330", "3", "100", "AcDbSymbolTableRecord", "100", "AcDbTextStyleTableRecord",
+      "2", "Standard", "70", "0", "40", "0", "41", "1", "50", "0", "71", "0", "42", "2.5", "3", "txt", "4", ""]]),
+    ...table("VIEW", "6", []),
+    ...table("UCS", "7", []),
+    ...table("APPID", "9", [["0", "APPID", "5", "12", "330", "9", "100", "AcDbSymbolTableRecord", "100", "AcDbRegAppTableRecord", "2", "ACAD", "70", "0"]]),
+    ...table("DIMSTYLE", "A", [["0", "DIMSTYLE", "105", "27", "330", "A", "100", "AcDbSymbolTableRecord", "100", "AcDbDimStyleTableRecord",
+      "2", "Standard", "70", "0"]], ["100", "AcDbDimStyleTable"]),
+    ...table("BLOCK_RECORD", "1", [
+      ["0", "BLOCK_RECORD", "5", MODEL, "330", "1", "100", "AcDbSymbolTableRecord", "100", "AcDbBlockTableRecord", "2", "*Model_Space"],
+      ["0", "BLOCK_RECORD", "5", PAPER, "330", "1", "100", "AcDbSymbolTableRecord", "100", "AcDbBlockTableRecord", "2", "*Paper_Space"]]),
+    "0", "ENDSEC",
+    "0", "SECTION", "2", "BLOCKS",
+    "0", "BLOCK", "5", "20", "330", MODEL, "100", "AcDbEntity", "8", "0", "100", "AcDbBlockBegin", "2", "*Model_Space", "70", "0",
+    "10", "0", "20", "0", "30", "0", "3", "*Model_Space", "1", "",
+    "0", "ENDBLK", "5", "21", "330", MODEL, "100", "AcDbEntity", "8", "0", "100", "AcDbBlockEnd",
+    "0", "BLOCK", "5", "1C", "330", PAPER, "100", "AcDbEntity", "67", "1", "8", "0", "100", "AcDbBlockBegin", "2", "*Paper_Space", "70", "0",
+    "10", "0", "20", "0", "30", "0", "3", "*Paper_Space", "1", "",
+    "0", "ENDBLK", "5", "1D", "330", PAPER, "100", "AcDbEntity", "67", "1", "8", "0", "100", "AcDbBlockEnd",
+    "0", "ENDSEC",
+    "0", "SECTION", "2", "ENTITIES", ...entities, "0", "ENDSEC",
+    "0", "SECTION", "2", "OBJECTS",
+    "0", "DICTIONARY", "5", "C", "330", "0", "100", "AcDbDictionary", "281", "1", "3", "ACAD_GROUP", "350", "D",
+    "0", "DICTIONARY", "5", "D", "330", "C", "100", "AcDbDictionary", "281", "1",
+    "0", "ENDSEC",
+    "0", "EOF",
+  ];
+}
