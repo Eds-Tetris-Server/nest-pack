@@ -110,6 +110,23 @@ footer { padding-top: 1.6rem !important; padding-bottom: 2rem !important; font-s
    (overlap, or closer than the spacing) in red */
 #nest .watch { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
 #nestlive { margin-bottom: .8rem; }
+#nestdemos { margin: 0 0 .8rem; }
+#nestdemos summary { cursor: pointer; font-weight: 600; margin-bottom: .4rem; }
+.demos { border-collapse: collapse; width: 100%; }
+.demos td { border-top: 1px solid var(--line); padding: .35rem .6rem .35rem 0; vertical-align: baseline; }
+.demos tr:first-child td { border-top: 0; }
+.demos td:first-child { font-weight: 600; }
+.demos td:nth-child(2) { white-space: nowrap; }
+@media (max-width: 34rem) {
+  .demos, .demos tbody, .demos tr, .demos td { display: block; }
+  .demos td { border: 0; padding: 0; }
+  .demos tr { border-top: 1px solid var(--line); padding: .45rem 0; }
+  .demos tr:first-child { border-top: 0; }
+  .demos td:not(:first-child) { display: inline; font-size: .9rem; color: var(--soft); }
+  .demos td:nth-child(2)::before { content: " — "; }
+  .demos td:nth-child(3)::before, .demos td:nth-child(4)::before { content: " · "; }
+}
+
 #nestlive summary { cursor: pointer; font-weight: 600; margin-bottom: .4rem; }
 #nestlive .row { align-items: center; gap: .6rem; flex-wrap: nowrap; }
 #nestlive .row .livestate { flex: 1; min-width: 0; margin: 0; }
