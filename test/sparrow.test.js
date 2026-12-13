@@ -101,3 +101,24 @@ test("sparrow: watching it work sends frames and finds the same layouts", async 
     if (f.stage === "push" || f.stage === "gave up") assert.equal(f.part, "L");
   }
 });
+
+test("sparrow: the last sheets searched together (window) give a good layout, never worse than the pass without", async () => {
+  // L parts (some may be turned over, some not), discs and humps over a few small sheets
+  const data = parsed(exportOf([lPart({ copies: 9 }), lPart({ id: "L fixed", check: "16,17,18", copies: 5, up: "fixed" }),
+    rationalDisc({ copies: 8 }), cornerPart({ copies: 2 })], { sheet: { width: 260, height: 160, margin: 5 }, distance: 3 }));
+  let windowed = 0;
+  for (const seed of [1, 2, 3]) {
+    const req = { ...sparrow.request(data, { pass: 1 }), seed };
+    const plain = sparrow.solve(req);
+    const answer = sparrow.solve({ ...req, window: 3, window_seconds: 2 });
+    assert.ok(plain.sheets >= 2, "more than one sheet");
+    const check = checkLayout(data, sparrow.toLayout(data, answer));
+    assert.deepEqual(check.problems, [], `seed ${seed}`);
+    assert.deepEqual(check.missing, [], `seed ${seed}`);
+    assert.ok(answer.window, "the window ran");
+    assert.ok(answer.window.after <= answer.window.before + 1e-6, "the last sheet got no longer");
+    assert.ok(answer.sheets <= plain.sheets, "no more sheets than without it");
+    if (answer.sheets < plain.sheets || answer.window.after < answer.window.before - 1) windowed++;
+  }
+  assert.ok(windowed > 0, "the window shortened something");
+});

@@ -30,6 +30,7 @@ use sparrow::util::terminator::{BasicTerminator, Terminator};
 use std::time::Duration;
 
 pub mod fill;
+pub mod window;
 pub mod zones;
 pub use fill::{FillFrame, FillRequest, Filled, fill, fill_watching};
 pub use zones::KeepOut;
@@ -100,6 +101,17 @@ pub struct Request {
     /// The sheets there are (None: as many as it takes): what they can't take is left over.
     #[serde(default)]
     pub max_sheets: Option<usize>,
+    /// The last this many sheets searched together once all are filled (`window`; 0 or 1: they aren't).
+    #[serde(default)]
+    pub window: usize,
+    /// Failed steps allowed in that search, and its separator's iterations without improvement.
+    #[serde(default = "window_tries")]
+    pub window_tries: usize,
+    #[serde(default = "window_iters")]
+    pub window_iters: usize,
+    /// Seconds that search may take at most (also within `seconds`).
+    #[serde(default = "window_seconds")]
+    pub window_seconds: f64,
 }
 
 /// A layout to beat: its sheets, and how far right its last sheet reaches (sheet coordinates, mm, as the request's
@@ -123,6 +135,15 @@ fn iters() -> usize {
 }
 fn effort() -> usize {
     3
+}
+fn window_tries() -> usize {
+    12
+}
+fn window_iters() -> usize {
+    100
+}
+fn window_seconds() -> f64 {
+    5.0
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -156,6 +177,9 @@ pub struct Answer {
     /// Stopped before the end: it could not have beaten the request's `bound` (the placements are the sheets done).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cut: bool,
+    /// What searching the last sheets together did (`Request::window`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<window::WindowReport>,
 }
 
 /// What a pass looks like right now, for watching it work: the sheets done and the one being filled, which may have parts
@@ -516,6 +540,8 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
     let mut cut = false;
     // (the sheets after the last one with zones of its own are all the same)
     let same_from = req.keep_out.iter().filter_map(|k| k.sheet).map(|s| s + 1).max().unwrap_or(0);
+    // (the last `window` sheets' solutions, and whether each had zones)
+    let mut kept: Vec<(usize, SPSolution, bool)> = Vec::new();
     while left.iter().any(|&c| c > 0) && req.max_sheets.is_none_or(|most| sheet < most) {
         if let Some(b) = req.bound {
             let need: f64 = left.iter().zip(&areas).map(|(&c, a)| c as f64 * a).sum();
@@ -560,6 +586,12 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
             press = Some((before + inset, t1.elapsed().as_secs_f64()));
         }
         let these = placed(&solution, &req.parts);
+        if req.window >= 2 {
+            kept.push((sheet, solution.clone(), zoned));
+            if kept.len() > req.window {
+                kept.remove(0);
+            }
+        }
         for p in &these {
             placements.push(to_layout(p, &req.parts[p.part], sheet, inset));
             left[p.part] -= 1;
@@ -571,10 +603,22 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
         rounds.push(Round { parts: n_parts, placed: these.len(), strip: right, seconds: t0.elapsed().as_secs_f64(), press });
         sheet += 1;
     }
+    // The last sheets searched together (not with no-go zones on them, yet).
+    let mut window = None;
+    if !cut && kept.len() >= 2 && !kept.iter().any(|k| k.2) && kept.windows(2).all(|w| w[1].0 == w[0].0 + 1) {
+        let base = kept[0].0;
+        let sols: Vec<SPSolution> = kept.into_iter().map(|k| k.1).collect();
+        let (found, report) = window::search(&all, &req.parts, &sols, length as f32, req.distance, req.window_tries, req.window_iters, &mut rng, deadline.min(Instant::now() + Duration::from_secs_f64(req.window_seconds.max(0.0))))?;
+        placements.retain(|p: &Placement| p.sheet < base);
+        for (j, p) in &found {
+            placements.push(to_layout(p, &req.parts[p.part], base + j, inset));
+        }
+        window = Some(report);
+    }
     let unplaced = if cut { Vec::new() } else { left.iter().enumerate().flat_map(|(i, &c)| std::iter::repeat_n(i, c as usize)).collect() };
     // (sheets passed over at the end, with nothing on them, don't count)
     let sheet = if cut { sheet } else { placements.iter().map(|p: &Placement| p.sheet + 1).max().unwrap_or(0) };
-    Ok(Answer { sheets: sheet, placements, unplaced, rounds, cut })
+    Ok(Answer { sheets: sheet, placements, unplaced, rounds, cut, window })
 }
 
 /// The browser's entry: a request as JSON in, the answer as JSON out (an error as a thrown string).
