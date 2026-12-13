@@ -175,3 +175,26 @@ plate over in a hole while a plate in its own hole had to face up (so it was tur
 
 26 parts in holes. Without parts in holes (master, seed 1): 3 sheets, 79% (flow, 16 workers), the same on the
 thinkpad (11 workers) at 107 s.
+
+## Sheet window, proof of concept (2026-12-13, branch sheet-window)
+
+Against Nestbolt (MIT, github.com/skulitom/Nestbolt, v0.3.0; local runs, one pinned core each), nest-pack packs a
+single sheet as well (160 plates on one 12 m sheet: 0.674–0.682 of its length against 0.672–0.675; the 19 Arm Plates
+on one 3 m sheet: 0.526–0.531 against 0.524–0.526) but loses on several: its sheets are filled once and never
+improved, so which parts share a sheet is fixed by the first fill. The window (engine-sparrow/src/window.rs) lays a
+pass's last K sheets end to end with fixed walls between them and presses the last one, parts free to move to any of
+them. Below: sheets of material (full sheets + the last one's share) at 10 / 30 / 60 / 120 s, three seeds each, one
+pinned core each (main thread + 1 helper), the workstation (shared with other work at the time). Window passes:
+every pass but the first, at most 30 s of window each (`--window K --window-seconds 30`).
+
+| job | master | window 2 | window 3 | window all | Nestbolt (120 s) |
+|---|---|---|---|---|---|
+| 19 Arm Plates, 1000 × 600 | 1.763 / 1.763 / 1.764 | **1.661 / 1.674 / 1.675** | (2 sheets) | (2 sheets) | 1.660 / 1.673 / 1.769 (180 s) |
+| 160 plates, 1000 × 600 | 8.462 / 8.490 / 8.539 | 8.467 / 8.495 / 8.625 | 8.398 / 8.474 / 8.506 | **8.344 / 8.369 / 8.411** | 8.226 / 8.279 / 8.317 |
+| 342 plates, 3000 × 1500 | 2.084 / 2.100 / 2.113 | 2.122 / 2.123 / 2.125 | 2.082 / 2.083 / 2.085 | 2.082 / 2.083 / 2.085 | 2.051 / 2.069 / 2.084 |
+
+First layouts come as soon as before (pass 0 has no window); until about 60 s the window runs are behind (each of
+their passes takes up to 30 s more). On one pass of the 19 plates the window needs about 40 s to make the move that
+matters (0.804 of the last sheet before it, 0.776 after 5 s, 0.772 after 15 s, 0.674 after 40 s). Next: the window
+on the best layout so far rather than in every pass (passes stay quick, the window gets the time), and Nestbolt's
+other moves (gap filling, exploring from a pool of near-misses).
