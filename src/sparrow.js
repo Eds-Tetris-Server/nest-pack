@@ -257,6 +257,9 @@ export function holesPlan(data, options = {}) {
   return planOf(data, JSON.parse(text));
 }
 
+/** How many answers per helper may wait behind the oldest pass, still out. */
+const WAITING = 64;
+
 async function packAll(data, options = {}) {
   const { onBest = () => {}, onProgress = () => {}, quietMs = QUIET, maxTries = Infinity, shouldStop = () => false, onFrame } = options;
   const base = typeof options.seed === "number" ? options.seed >>> 0 : hash(String(options.seed ?? JSON.stringify(data)));
@@ -315,7 +318,9 @@ async function packAll(data, options = {}) {
   // places nothing says nothing fits only when it tried the 45° steps too, or no part could take them)
   const turnable = data.parts.some((p) => !p.angles);
   // Passes are taken in order, but a new one is sent as soon as any helper is free (not only when the oldest is in),
-  // so one slow pass doesn't leave the others idle; a few answers wait at most.
+  // so one slow pass doesn't leave the others idle. Many answers may wait behind it: a late pass can take 40 s where
+  // the others take 2–5 s (342 plates on 16 workers), and with 4 per helper the helpers went idle one by one, about a
+  // quarter of their time. (An answer is only the copies' places.)
   let running = 0, wake = null;
   const track = (promise) => {
     const entry = { done: false, answer: null };
@@ -324,7 +329,7 @@ async function packAll(data, options = {}) {
     queue.push(entry);
   };
   for (;;) {
-    while (running < (inline ? 1 : inFlight) && queue.length < (inline ? 1 : 4 * inFlight) && next < maxTries) send();
+    while (running < (inline ? 1 : inFlight) && queue.length < (inline ? 1 : WAITING * inFlight) && next < maxTries) send();
     if (!queue[0].done) {
       await new Promise((done) => { wake = done; });
       wake = null;
