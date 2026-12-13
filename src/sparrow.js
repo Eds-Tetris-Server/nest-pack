@@ -283,8 +283,7 @@ async function packAll(data, options = {}) {
   const quick = !!options.quick;
   // window: the last this many sheets searched together after each pass but the first (engine-sparrow's window.rs; a
   // proof of concept, off unless asked for)
-  const windowSheets = quick ? 0 : options.window || 0;
-  const options_ = options;
+  const windowSheets = quick ? 0 : options.window || 0, windowSeconds = options.windowSeconds || 0;
   const queue = [];
   let next = options.from || 0;      // (the first pass: on from passes another run did)
   // Watching (onFrame): frames as layouts (copies numbered as placed), with the part being pushed in (or given up on) by
@@ -303,7 +302,7 @@ async function packAll(data, options = {}) {
     const pass = next++;
     const { step, ...options } = passOptions(quick ? 0 : pass);
     const bound = boundNow();
-    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0, ...(bound ? { bound } : {}), ...(windowSheets > 1 && pass > 0 ? { window: windowSheets, ...(options_.windowSeconds ? { window_seconds: options_.windowSeconds } : {}) } : {}) };
+    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0, ...(bound ? { bound } : {}), ...(windowSheets > 1 && pass > 0 ? { window: windowSheets, ...(windowSeconds ? { window_seconds: windowSeconds } : {}) } : {}) };
     if (inline) {
       watch(frames(pass));
       // (every frame: a pass takes well under a second, so the host plays them back at its own pace)
