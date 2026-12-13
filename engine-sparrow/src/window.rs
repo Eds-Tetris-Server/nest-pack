@@ -41,32 +41,6 @@ impl SolutionListener for Quiet {
     fn report(&mut self, _report: ReportType, _solution: &SPSolution) {}
 }
 
-/// Separation rounds a press step gets, with a disruption between each two.
-const ROUNDS: usize = 4;
-
-/// Two of the bigger parts in the window (the bigger half) swap places, as sparrow's disruption does. False when there
-/// aren't two.
-fn disrupt(strip: &Strip, prob: &mut SPProblem, ct: &mut sparrow::quantify::tracker::CollisionTracker, rng: &mut Xoshiro256PlusPlus) -> bool {
-    let mut parts: Vec<(PItemKey, f32)> = strip.parts(prob).into_iter().map(|pk| (pk, prob.layout().placed_items()[pk].item().shape_cd().area())).collect();
-    parts.sort_by(|a, b| b.1.total_cmp(&a.1));
-    parts.truncate((parts.len() / 2).max(2).min(parts.len()));
-    if parts.len() < 2 {
-        return false;
-    }
-    let i = (rng.next_u64() % parts.len() as u64) as usize;
-    let j = (i + 1 + (rng.next_u64() % (parts.len() as u64 - 1)) as usize) % parts.len();
-    let (pa, pb) = (parts[i].0, parts[j].0);
-    let (a, b) = (&prob.layout().placed_items()[pa], &prob.layout().placed_items()[pb]);
-    let (ca, cb, da, db) = (a.shape().centroid(), b.shape().centroid(), a.d_transf(), b.d_transf());
-    let ia = prob.remove_item(pa).item_idx;
-    let ka = prob.place_item(SPPlacement { item_idx: ia, d_transf: shift2(da, cb.0 - ca.0, cb.1 - ca.1) });
-    ct.register_item_move(prob.layout(), pa, ka);
-    let ib = prob.remove_item(pb).item_idx;
-    let kb = prob.place_item(SPPlacement { item_idx: ib, d_transf: shift2(db, ca.0 - cb.0, ca.1 - cb.1) });
-    ct.register_item_move(prob.layout(), pb, kb);
-    true
-}
-
 fn shift(dt: DTransformation, dx: f32) -> DTransformation {
     shift2(dt, dx, 0.0)
 }
@@ -245,19 +219,7 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTr
                 prob.place_item(SPPlacement { item_idx, d_transf: shift(dt, -cut) });
             }
             steps += 1;
-            // As sparrow explores: a step that won't separate is not given up at once. Two big parts swap places and
-            // the separation goes on, with what the tracker learned of which overlaps keep coming back.
-            let mut ct = zones::tracker(&prob, first);
-            let mut clear = false;
-            for round in 0..ROUNDS {
-                if zones::separate_with(&mut prob, first, iters, 3, &mut ct, rng, &crate::until(deadline), &mut Quiet) {
-                    clear = true;
-                    break;
-                }
-                if round + 1 == ROUNDS || Instant::now() >= deadline || !disrupt(&strip, &mut prob, &mut ct, rng) {
-                    break;
-                }
-            }
+            let clear = zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut Quiet);
             if clear {
                 if gone {
                     n -= 1;

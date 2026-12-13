@@ -198,3 +198,29 @@ their passes takes up to 30 s more). On one pass of the 19 plates the window nee
 matters (0.804 of the last sheet before it, 0.776 after 5 s, 0.772 after 15 s, 0.674 after 40 s). Next: the window
 on the best layout so far rather than in every pass (passes stay quick, the window gets the time), and Nestbolt's
 other moves (gap filling, exploring from a pool of near-misses).
+
+### Window on the best layout, and a shorter window (2026-12-13, Thinkpad)
+
+The engine can now start the window from a given layout (`start` in the request; `--window-on best` in run-mt):
+one task at a time searches the best layout so far. It stalls: on the 19 plates, every seed and every round ends
+at 0.771–0.773 of the last sheet (pass 1 seed 7 before it: 0.804), and so does the window inside a pass with 40 s
+(seeds 7–9, this commit and eb61cb9 alike; the 0.674 noted above came from a run with more tries and didn't come
+back). Swapping parts of about one size between sheets, or separating again with two big parts swapped, changed
+nothing. What finds 1.66 is many passes, each sharing its parts out between the sheets in its own way: the window
+stays in every pass (the default, `--window-on pass`).
+
+A shorter window keeps the passes quick. One E-core each (main thread + 1 helper), 120 s, sheets of material at
+10 / 30 / 60 / 120 s:
+
+| job | setting | seed 1 | seed 2 | seed 3 |
+|---|---|---|---|---|
+| 19 Arm Plates | window 2, 30 s | 1.954 / 1.772 / 1.662 / 1.662 | 1.954 / 1.954 / 1.757 / 1.757 | 1.954 / 1.772 / 1.663 / 1.663 |
+| 19 Arm Plates | window 2, 5 s | 1.777 / 1.672 / 1.672 / 1.671 | 1.771 / 1.767 / 1.767 / 1.661 | 1.773 / 1.683 / 1.683 / 1.674 |
+| 160 plates | master | – / 8.612 / 8.612 / 8.524 | – / 8.920 / 8.628 / 8.539 | – / 8.953 / 8.681 / 8.586 |
+| 160 plates | window 3, 5 s | – / 8.612 / 8.612 / 8.524 | – / 8.920 / 8.628 / 8.539 | – / 8.953 / 8.518 / 8.518 |
+| 160 plates | window all, 5 s | – / 8.617 / 8.617 / 8.423 | – / 8.920 / 8.547 / 8.458 | – / 8.953 / 8.423 / 8.423 |
+
+(Nine runs at once on the Thinkpad's E-cores: the first 160-plate layout took 12–27 s, against 7–10 s on the
+workstation; master's 19 plates stay at 1.763 there.) With 5 s the 19 plates are at 1.67–1.68 by 30 s on two seeds
+of three, where 30 s windows need 60 s. On the 160 plates the window over all sheets is the one that helps
+(8.42–8.46 against master's 8.52–8.59).

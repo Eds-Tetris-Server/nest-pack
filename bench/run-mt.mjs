@@ -71,7 +71,7 @@ const onBest = (b) => {
 let rejected = 0, cut = 0, frames = 0;
 // --watch: frames on all along, as the page's watch section open (counted, then dropped: the page's drawing isn't here)
 const watching = rest.includes("--watch");
-const options = { ...(watching ? { onFrame: () => { frames++; }, watching: () => true, frameMs: Number(opt("frame-ms", 0)) } : {}), noBound: rest.includes("--no-bound"), window: Number(opt("window", 0)), windowSeconds: Number(opt("window-seconds", 0)), windowOn: opt("window-on", "best"), fillHoles: holes === "fill" && !opt("plan"), onProgress: (p) => { rejected = p.rejected; cut = p.cut || 0; }, openHoles: holes === "open", seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
+const options = { ...(watching ? { onFrame: () => { frames++; }, watching: () => true, frameMs: Number(opt("frame-ms", 0)) } : {}), noBound: rest.includes("--no-bound"), window: Number(opt("window", 0)), windowSeconds: Number(opt("window-seconds", 0)), windowOn: opt("window-on", "pass"), fillHoles: holes === "fill" && !opt("plan"), onProgress: (p) => { rejected = p.rejected; cut = p.cut || 0; }, openHoles: holes === "open", seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
 const hard = setTimeout(() => finish("hard stop"), (seconds + 120) * 1000);
 let result;
 try {

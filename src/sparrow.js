@@ -282,10 +282,11 @@ async function packAll(data, options = {}) {
   // quick: every pass as light as the first (a first layout soon, and no long pass left running when this run stops)
   const quick = !!options.quick;
   // window: the last this many sheets searched together (engine-sparrow's window.rs; a proof of concept, off unless
-  // asked for). windowOn "best" (the default): one task at a time takes the best layout so far and searches its last
-  // sheets for windowSeconds, the passes going on as without; "pass": every pass but the first does it to its own sheets.
+  // asked for): every pass but the first searches its own last sheets for windowSeconds. With windowOn "best", one task
+  // at a time searches the best layout so far instead; that stalls (one layout searched again ends where it ended: 0.776
+  // of a sheet on the 19 plates, every seed), the passes' different splits between sheets are what the window needs.
   const windowSheets = quick || options.openHoles ? 0 : options.window || 0, windowSeconds = options.windowSeconds || 0;
-  const windowOnBest = windowSheets > 1 && options.windowOn !== "pass";
+  const windowOnBest = windowSheets > 1 && options.windowOn === "best";
   let improving = false, improves = 0;
   const queue = [];
   let next = options.from || 0;      // (the first pass: on from passes another run did)
