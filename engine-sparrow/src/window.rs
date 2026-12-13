@@ -3,7 +3,8 @@
 //! to end as one strip, with a wall that never moves between each two (a no-go zone, as `zones` does them), and the last
 //! sheet is pressed as `press_left` does: each step moves the parts at its right end left and lets sparrow's separator
 //! move every part of the window apart again, so a part can land on any of the sheets. When pressing stalls, a part
-//! of the last sheet is put down on an earlier one and separated in; a last sheet that empties goes, with its wall.
+//! of the last sheet is put down on an earlier one, or swapped with one about its size there, and separated in; a last
+//! sheet that empties goes, with its wall.
 //! (The idea is Nestbolt's, Copyright (c) skulitom, MIT: its `sheets/vstrip.rs` searches the last sheets as one walled
 //! strip. No code is taken from it.)
 
@@ -14,6 +15,7 @@ use jagua_rs::Instant;
 use jagua_rs::entities::PItemKey;
 use jagua_rs::geometry::DTransformation;
 use jagua_rs::probs::spp::entities::{SPInstance, SPPlacement, SPProblem, SPSolution};
+// (SPSolution: the listener's type)
 use rand::Rng;
 use rand::rngs::Xoshiro256PlusPlus;
 use serde::Serialize;
@@ -30,6 +32,7 @@ pub struct WindowReport {
     pub left: usize,
     pub steps: usize,
     pub relocated: usize,
+    pub swapped: usize,
     pub seconds: f64,
 }
 
@@ -38,9 +41,39 @@ impl SolutionListener for Quiet {
     fn report(&mut self, _report: ReportType, _solution: &SPSolution) {}
 }
 
+/// Separation rounds a press step gets, with a disruption between each two.
+const ROUNDS: usize = 4;
+
+/// Two of the bigger parts in the window (the bigger half) swap places, as sparrow's disruption does. False when there
+/// aren't two.
+fn disrupt(strip: &Strip, prob: &mut SPProblem, ct: &mut sparrow::quantify::tracker::CollisionTracker, rng: &mut Xoshiro256PlusPlus) -> bool {
+    let mut parts: Vec<(PItemKey, f32)> = strip.parts(prob).into_iter().map(|pk| (pk, prob.layout().placed_items()[pk].item().shape_cd().area())).collect();
+    parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+    parts.truncate((parts.len() / 2).max(2).min(parts.len()));
+    if parts.len() < 2 {
+        return false;
+    }
+    let i = (rng.next_u64() % parts.len() as u64) as usize;
+    let j = (i + 1 + (rng.next_u64() % (parts.len() as u64 - 1)) as usize) % parts.len();
+    let (pa, pb) = (parts[i].0, parts[j].0);
+    let (a, b) = (&prob.layout().placed_items()[pa], &prob.layout().placed_items()[pb]);
+    let (ca, cb, da, db) = (a.shape().centroid(), b.shape().centroid(), a.d_transf(), b.d_transf());
+    let ia = prob.remove_item(pa).item_idx;
+    let ka = prob.place_item(SPPlacement { item_idx: ia, d_transf: shift2(da, cb.0 - ca.0, cb.1 - ca.1) });
+    ct.register_item_move(prob.layout(), pa, ka);
+    let ib = prob.remove_item(pb).item_idx;
+    let kb = prob.place_item(SPPlacement { item_idx: ib, d_transf: shift2(db, ca.0 - cb.0, ca.1 - cb.1) });
+    ct.register_item_move(prob.layout(), pb, kb);
+    true
+}
+
 fn shift(dt: DTransformation, dx: f32) -> DTransformation {
+    shift2(dt, dx, 0.0)
+}
+
+fn shift2(dt: DTransformation, dx: f32, dy: f32) -> DTransformation {
     let (x, y) = dt.translation();
-    DTransformation::new(dt.rotation(), (x + dx, y)).with_reflection(dt.reflected)
+    DTransformation::new(dt.rotation(), (x + dx, y + dy)).with_reflection(dt.reflected)
 }
 
 /// The sheets' strips one after the other, `pitch` apart (a sheet's strip and a wall).
@@ -81,10 +114,11 @@ impl Strip {
     }
 }
 
-/// The window: `sheets` (each one sheet's finished solution, its parts numbered as in `all`), searched together until
-/// `tries` steps in a row fail or `deadline`. Gives each part's place and its sheet in the window (0 is the first).
+/// The window: `sheets` (each sheet's parts: their item in `all` and where they lie on that sheet's own strip), searched
+/// together until `tries` steps in a row fail or `deadline`. Gives each part's place and its sheet in the window (0 is
+/// the first), or None when the parts given overlap and can't be moved apart.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[SPSolution], length: f32, separation: f64, tries: usize, iters: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant) -> Result<(Vec<(usize, Placed)>, WindowReport)> {
+pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTransformation)>], length: f32, separation: f64, tries: usize, iters: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant) -> Result<Option<(Vec<(usize, Placed)>, WindowReport)>> {
     let t0 = Instant::now();
     let k = sheets.len();
     let height = all.base_strip.fixed_height;
@@ -103,12 +137,8 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[SPSolution], le
     let n_parts = parts.len();
     let walls = zones::items(&KeepOut { sheet: None, pieces, area: 0.0 }, first, n_parts + 1_000_000, 0.0)?;
     let mut counts = vec![0usize; first];
-    for s in sheets {
-        for pi in s.layout_snapshot().placed_items().values() {
-            if pi.item().idx() < first {
-                counts[pi.item().idx()] += 1;
-            }
-        }
+    for &(idx, _) in sheets.iter().flatten() {
+        counts[idx] += 1;
     }
     let mut items: Vec<_> = all.items.iter().map(|(item, _)| (item.clone(), counts[item.idx()])).collect();
     items.extend(walls.into_iter().map(|w| (w, 1)));
@@ -117,11 +147,13 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[SPSolution], le
     prob.change_strip_width(strip.start(k - 1) + length)?;
     zones::place(&mut prob, first);
     for (j, s) in sheets.iter().enumerate() {
-        for pi in s.layout_snapshot().placed_items().values() {
-            if pi.item().idx() < first {
-                prob.place_item(SPPlacement { item_idx: pi.item().idx(), d_transf: shift(pi.d_transf(), strip.start(j)) });
-            }
+        for &(item_idx, dt) in s {
+            prob.place_item(SPPlacement { item_idx, d_transf: shift(dt, strip.start(j)) });
         }
+    }
+    // (a layout given from outside may overlap by a rounding: moved apart first, or left as it is)
+    if !zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut Quiet) {
+        return Ok(None);
     }
     let offset = prob.strip().shape_modify_config.offset.unwrap_or(0.0);
     let fit = |strip: &Strip, prob: &mut SPProblem| -> Result<()> {
@@ -131,74 +163,121 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[SPSolution], le
     fit(&strip, &mut prob)?;
     let before = (prob.strip_width() - strip.start(k - 1)) as f64;
     let mut n = k;
-    let mut best = (prob.save(), n);
-    let (mut step, mut fails, mut stalled, mut steps, mut relocated) = (0.08f32, 0, 0, 0, 0);
+    // `cur` is where the search is (it may wander among layouts as long as the best), `best` the shortest seen.
+    let mut cur = (prob.save(), n);
+    let mut best = cur.clone();
+    let mut best_len = (n, prob.strip_width());
+    let (mut step, mut fails, mut stalled, mut steps, mut relocated, mut swapped) = (0.08f32, 0, 0, 0, 0, 0);
     while fails < tries && Instant::now() < deadline {
-        prob.restore(&best.0);
-        n = best.1;
+        prob.restore(&cur.0);
+        n = cur.1;
         let last = strip.start(n - 1);
         let end = prob.strip_width();
         if stalled >= 2 && n > 1 {
-            // Pressing stalls: a part of the last sheet put down on an earlier one, the others moved apart round it.
+            // Pressing stalls: a part of the last sheet put down on an earlier one, or swapped with a part about its
+            // size there, and every part moved apart again.
             stalled = 0;
             let these = strip.in_sheet(&prob, n - 1);
             let pk = these[(rng.next_u64() % these.len() as u64) as usize];
-            let item_idx = prob.layout().placed_items()[pk].item().idx();
-            let item = prob.instance().item(item_idx).clone();
-            let earlier = jagua_rs::geometry::primitives::Rect::try_new(0.0, 0.0, strip.start(n - 2) + length, height)?;
-            let Some(sampler) = UniformBBoxSampler::new(earlier, &item, earlier) else { fails += 1; continue };
-            prob.remove_item(pk);
-            prob.place_item(SPPlacement { item_idx, d_transf: sampler.sample(rng) });
-            if zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut Quiet) {
-                relocated += 1;
+            let swap = rng.next_u64() % 2 == 0;
+            let moved = if swap {
+                let area = |pk: PItemKey| prob.layout().placed_items()[pk].item().shape_cd().area();
+                let a = area(pk);
+                let others: Vec<PItemKey> = strip.parts(&prob).into_iter().filter(|&q| strip.sheet_of(&prob, q) < n - 1 && area(q) > 0.5 * a && area(q) < 2.0 * a).collect();
+                if others.is_empty() {
+                    false
+                } else {
+                    let q = others[(rng.next_u64() % others.len() as u64) as usize];
+                    let (pa, pb) = (&prob.layout().placed_items()[pk], &prob.layout().placed_items()[q]);
+                    let (ca, cb, da, db) = (pa.shape().centroid(), pb.shape().centroid(), pa.d_transf(), pb.d_transf());
+                    let (ia, ib) = (prob.remove_item(pk).item_idx, prob.remove_item(q).item_idx);
+                    prob.place_item(SPPlacement { item_idx: ia, d_transf: shift2(da, cb.0 - ca.0, cb.1 - ca.1) });
+                    prob.place_item(SPPlacement { item_idx: ib, d_transf: shift2(db, ca.0 - cb.0, ca.1 - cb.1) });
+                    true
+                }
+            } else {
+                let item_idx = prob.layout().placed_items()[pk].item().idx();
+                let item = prob.instance().item(item_idx).clone();
+                let earlier = jagua_rs::geometry::primitives::Rect::try_new(0.0, 0.0, strip.start(n - 2) + length, height)?;
+                match UniformBBoxSampler::new(earlier, &item, earlier) {
+                    Some(sampler) => {
+                        prob.remove_item(pk);
+                        prob.place_item(SPPlacement { item_idx, d_transf: sampler.sample(rng) });
+                        true
+                    }
+                    None => false,
+                }
+            };
+            if moved && zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut Quiet) {
+                if swap { swapped += 1 } else { relocated += 1 }
                 if strip.in_sheet(&prob, n - 1).is_empty() {
                     strip.shorten(&mut prob, last - gap)?;
                     n -= 1;
                 }
                 fit(&strip, &mut prob)?;
-                best = (prob.save(), n);
+                cur = (prob.save(), n);
                 fails = 0;
             } else {
                 fails += 1;
+                continue;
             }
-            continue;
-        }
-        // A step of the sheet's length; past the last sheet's start, the last sheet goes (its parts moved onto the one
-        // before, to be separated in).
-        let mut new = end - step * length;
-        let gone = n > 1 && new <= last + 2.0 * sep;
-        if gone {
-            new = last - gap;
-        } else if new <= last + 2.0 * sep {
-            break; // one sheet left, and it's pressed as far as it goes
-        }
-        let cut = end - new;
-        let middle = last + (end - last) / 2.0;
-        let shift_these: Vec<(PItemKey, DTransformation)> = strip
-            .parts(&prob)
-            .into_iter()
-            .filter(|&pk| strip.sheet_of(&prob, pk) == n - 1 && (gone || prob.layout().placed_items()[pk].shape().centroid().0 > middle))
-            .map(|pk| (pk, prob.layout().placed_items()[pk].d_transf()))
-            .collect();
-        strip.shorten(&mut prob, new)?;
-        for (pk, dt) in shift_these {
-            let item_idx = prob.remove_item(pk).item_idx;
-            prob.place_item(SPPlacement { item_idx, d_transf: shift(dt, -cut) });
-        }
-        steps += 1;
-        if zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut Quiet) {
-            if gone {
-                n -= 1;
-            }
-            fit(&strip, &mut prob)?;
-            best = (prob.save(), n);
-            stalled = 0;
         } else {
-            fails += 1;
-            stalled += 1;
-            if !gone {
-                step = (step / 2.0).max(0.002);
+            // A step of the sheet's length; past the last sheet's start, the last sheet goes (its parts moved onto the
+            // one before, to be separated in).
+            let mut new = end - step * length;
+            let gone = n > 1 && new <= last + 2.0 * sep;
+            if gone {
+                new = last - gap;
+            } else if new <= last + 2.0 * sep {
+                break; // one sheet left, and it's pressed as far as it goes
             }
+            let cut = end - new;
+            let middle = last + (end - last) / 2.0;
+            let shift_these: Vec<(PItemKey, DTransformation)> = strip
+                .parts(&prob)
+                .into_iter()
+                .filter(|&pk| strip.sheet_of(&prob, pk) == n - 1 && (gone || prob.layout().placed_items()[pk].shape().centroid().0 > middle))
+                .map(|pk| (pk, prob.layout().placed_items()[pk].d_transf()))
+                .collect();
+            strip.shorten(&mut prob, new)?;
+            for (pk, dt) in shift_these {
+                let item_idx = prob.remove_item(pk).item_idx;
+                prob.place_item(SPPlacement { item_idx, d_transf: shift(dt, -cut) });
+            }
+            steps += 1;
+            // As sparrow explores: a step that won't separate is not given up at once. Two big parts swap places and
+            // the separation goes on, with what the tracker learned of which overlaps keep coming back.
+            let mut ct = zones::tracker(&prob, first);
+            let mut clear = false;
+            for round in 0..ROUNDS {
+                if zones::separate_with(&mut prob, first, iters, 3, &mut ct, rng, &crate::until(deadline), &mut Quiet) {
+                    clear = true;
+                    break;
+                }
+                if round + 1 == ROUNDS || Instant::now() >= deadline || !disrupt(&strip, &mut prob, &mut ct, rng) {
+                    break;
+                }
+            }
+            if clear {
+                if gone {
+                    n -= 1;
+                }
+                fit(&strip, &mut prob)?;
+                cur = (prob.save(), n);
+                stalled = 0;
+            } else {
+                fails += 1;
+                stalled += 1;
+                if !gone {
+                    step = (step / 2.0).max(0.002);
+                }
+                continue;
+            }
+        }
+        let len = (n, prob.strip_width());
+        if len.0 < best_len.0 || (len.0 == best_len.0 && len.1 < best_len.1 - 1e-3) {
+            best = cur.clone();
+            best_len = len;
         }
     }
     prob.restore(&best.0);
@@ -218,8 +297,8 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[SPSolution], le
             ty: pi.transformation.translation.1 as f64,
         })
         .collect();
-    let report = WindowReport { sheets: k, before, after, left: n, steps, relocated, seconds: t0.elapsed().as_secs_f64() };
-    Ok((assign(placed, parts, strip.pitch as f64), report))
+    let report = WindowReport { sheets: k, before, after, left: n, steps, relocated, swapped, seconds: t0.elapsed().as_secs_f64() };
+    Ok(Some((assign(placed, parts, strip.pitch as f64), report)))
 }
 
 /// Each copy's sheet in the window, by the middle of its outline (its translation can lie outside it), and its place

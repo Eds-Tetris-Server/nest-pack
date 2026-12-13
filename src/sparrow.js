@@ -281,9 +281,12 @@ async function packAll(data, options = {}) {
   let cut = 0;
   // quick: every pass as light as the first (a first layout soon, and no long pass left running when this run stops)
   const quick = !!options.quick;
-  // window: the last this many sheets searched together after each pass but the first (engine-sparrow's window.rs; a
-  // proof of concept, off unless asked for)
-  const windowSheets = quick ? 0 : options.window || 0, windowSeconds = options.windowSeconds || 0;
+  // window: the last this many sheets searched together (engine-sparrow's window.rs; a proof of concept, off unless
+  // asked for). windowOn "best" (the default): one task at a time takes the best layout so far and searches its last
+  // sheets for windowSeconds, the passes going on as without; "pass": every pass but the first does it to its own sheets.
+  const windowSheets = quick || options.openHoles ? 0 : options.window || 0, windowSeconds = options.windowSeconds || 0;
+  const windowOnBest = windowSheets > 1 && options.windowOn !== "pass";
+  let improving = false, improves = 0;
   const queue = [];
   let next = options.from || 0;      // (the first pass: on from passes another run did)
   // Watching (onFrame): frames as layouts (copies numbered as placed), with the part being pushed in (or given up on) by
@@ -302,7 +305,7 @@ async function packAll(data, options = {}) {
     const pass = next++;
     const { step, ...options } = passOptions(quick ? 0 : pass);
     const bound = boundNow();
-    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0, ...(bound ? { bound } : {}), ...(windowSheets > 1 && pass > 0 ? { window: windowSheets, ...(windowSeconds ? { window_seconds: windowSeconds } : {}) } : {}) };
+    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0, ...(bound ? { bound } : {}), ...(windowSheets > 1 && !windowOnBest && pass > 0 ? { window: windowSheets, ...(windowSeconds ? { window_seconds: windowSeconds } : {}) } : {}) };
     if (inline) {
       watch(frames(pass));
       // (every frame: a pass takes well under a second, so the host plays them back at its own pace)
@@ -324,6 +327,15 @@ async function packAll(data, options = {}) {
   // so one slow pass doesn't leave the others idle. Many answers may wait behind it: a late pass can take 40 s where
   // the others take 2–5 s (342 plates on 16 workers), and with 4 per helper the helpers went idle one by one, about a
   // quarter of their time. (An answer is only the copies' places.)
+  // The best layout's last sheets, searched together: the engine's request with the layout to start from.
+  const improve = () => {
+    improving = true;
+    const index = new Map(data.parts.map((p, i) => [p.id, i]));
+    const start = best.layout.placements.map((p) => ({ part: index.get(p.id), sheet: p.sheet ?? 0, x: p.x, y: p.y, angle: p.angle ?? 0, flip: !!p.flip }));
+    const payload = { ...req, parts: partsAt(0), seed: (base + 0x5bd1e995 + improves++ * 0x9e3779b9) >>> 0, start, window: windowSheets, ...(windowSeconds ? { window_seconds: windowSeconds } : {}) };
+    track(run("solve", payload));
+    queue[queue.length - 1].improve = true;
+  };
   let running = 0, wake = null;
   const track = (promise) => {
     const entry = { done: false, answer: null };
@@ -332,13 +344,17 @@ async function packAll(data, options = {}) {
     queue.push(entry);
   };
   for (;;) {
-    while (running < (inline ? 1 : inFlight) && queue.length < (inline ? 1 : WAITING * inFlight) && next < maxTries) send();
+    while (running < (inline ? 1 : inFlight) && queue.length < (inline ? 1 : WAITING * inFlight) && next < maxTries) {
+      if (windowOnBest && !inline && best && !improving) improve();
+      else send();
+    }
     if (!queue[0].done) {
       await new Promise((done) => { wake = done; });
       wake = null;
       continue;
     }
-    const { answer, stepped } = queue.shift();
+    const { answer, stepped, improve: improved } = queue.shift();
+    if (improved) improving = false;
     tries++;
     if (answer.cut) {
       cut++; // it stopped where it could no longer beat the best: nothing to offer
