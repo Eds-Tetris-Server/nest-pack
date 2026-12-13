@@ -224,3 +224,20 @@ A shorter window keeps the passes quick. One E-core each (main thread + 1 helper
 workstation; master's 19 plates stay at 1.763 there.) With 5 s the 19 plates are at 1.67–1.68 by 30 s on two seeds
 of three, where 30 s windows need 60 s. On the 160 plates the window over all sheets is the one that helps
 (8.42–8.46 against master's 8.52–8.59).
+
+### 8 cores (2026-12-13, workstation)
+
+Each run on CPUs 0–7 (one per core, pinned), one run at a time, 120 s, seeds 1 and 2: nest-pack with 8 workers,
+the window over all sheets with 5 s a pass, Nestbolt as its browser Portfolio (8 single-threaded processes, seeds
+100–107 and 200–207). Another job held about 3 of the cores at higher priority during the 19-plate runs and the first
+160-plate run. Sheets of material at 120 s, and the first layout:
+
+| job | master | window | Nestbolt | first layout (master / window / Nestbolt) |
+|---|---|---|---|---|
+| 19 Arm Plates | 1.763 / 1.763 | 1.661 / 1.661 | 1.660 / 1.660 | 0.2 s / 0.2–0.3 s / 12.1 s |
+| 160 plates | 8.407 / 8.307 | 8.319 / 8.337 | 8.171 / 8.198 | 4.5–5.0 s / 4.9–7.7 s / 13.8 s |
+| 342 plates | 2.071 / 2.066 | 2.078 / 2.091 | 2.060 / 2.057 | 8.3–9.8 s / 8.3–9.4 s / 12.8 s |
+
+The window reaches 1.661 on the 19 plates by 25–30 s (Nestbolt: by 90 s). On the bigger jobs with 8 cores it is no
+better than master: master's many passes already find good splits, and each window pass costs 5 s of a worker.
+Layouts, traces and the page generator: nest-pack-data bench/nestbolt/mc and render-compare3.mjs.
