@@ -266,3 +266,22 @@ nest-pack with 16 workers, Nestbolt as its portfolio of 16 processes. Sheets of 
 - All runs with `--holes none`: no part is placed in another's hole, since Nestbolt has no such feature.
 
 Layouts, traces and the page generator: nest-pack-data bench/nestbolt/flow60 and render-compare4.mjs.
+
+### What filling holes is worth (2026-12-13, Flow, 16 cores)
+
+Every comparison above ran with `--holes none`, since Nestbolt cannot place a part inside another part's hole. With
+`--holes fill` nest-pack does. Same machine and budget as the runs above (16 workers, 120 s, seeds 1 and 2), sheets of
+material at 120 s, and how many parts ended up in a hole:
+
+| job | none | fill | fill + window | Nestbolt (no such feature) |
+|---|---|---|---|---|
+| 160 plates | 8.359 / 8.361 | 8.071 / 8.074 (5 in holes) | **7.836 / 7.867** | 8.220 / 8.238 |
+| 342 plates | 2.050 / 2.100 | **1.941 / 1.980** (26 in holes) | 2.000 / 1.980 | 2.072 / 2.070 |
+| 19 Arm Plates | 1.763 | 1.763 (none fit) | 1.667 / 1.679 | 1.660 |
+
+- Filling holes is worth about **0.29 sheets on the 160 plates** and **0.11 on the 342**, more than the sheet window
+  wins on either, and it puts the 342-plate job under two full sheets.
+- The two add up on the 160 plates: 7.84–7.87 is 0.35–0.39 better than Nestbolt's best.
+- It costs time to start: the first layout comes at 11.2 s instead of 5.2 (160 plates) and 20.5 instead of 15.4 (342),
+  since the holes have to be read in and tried.
+- On the 19 Arm Plates no part fits in any hole, so fill changes nothing there.
