@@ -113,6 +113,13 @@ pub struct Request {
     /// Seconds that search may take at most (also within `seconds`).
     #[serde(default = "window_seconds")]
     pub window_seconds: f64,
+    /// Above 0: the window gets at most this share of the time its pass took (and still no more than window_seconds),
+    /// so a big job's quick window doesn't cost it passes.
+    #[serde(default)]
+    pub window_share: f64,
+    /// Some: the window only for passes within this many sheets of material of the best layout (the bound), before it.
+    #[serde(default)]
+    pub window_margin: Option<f64>,
     /// A layout to start from (as answers give them): no sheets are filled, its last `window` sheets are searched
     /// together for `window_seconds` (`improve`).
     #[serde(default)]
@@ -613,14 +620,24 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
     }
     // The last sheets searched together (not with no-go zones on them, yet).
     let mut window = None;
-    if !cut && kept.len() >= 2 && !kept.iter().any(|k| k.2) && kept.windows(2).all(|w| w[1].0 == w[0].0 + 1) {
+    // (sheets of material: the full sheets and the last one's share inside its margins, as the page counts them)
+    let material = |sheets: usize, right: f64| sheets as f64 - 1.0 + ((right - req.sheet.margin) / inside_w).clamp(0.0, 1.0);
+    let close = match (req.window_margin, req.bound, rounds.last()) {
+        (Some(margin), Some(b), Some(last)) => material(sheet, last.strip + inset) <= material(b.sheets, b.right) + margin,
+        _ => true,
+    };
+    if !cut && close && kept.len() >= 2 && !kept.iter().any(|k| k.2) && kept.windows(2).all(|w| w[1].0 == w[0].0 + 1) {
         let base = kept[0].0;
         let first = all.items.len();
         let sheets: Vec<Vec<(usize, DTransformation)>> = kept
             .iter()
             .map(|k| k.1.layout_snapshot().placed_items().values().filter(|pi| pi.item().idx() < first).map(|pi| (pi.item().idx(), pi.d_transf())).collect())
             .collect();
-        let until = deadline.min(Instant::now() + Duration::from_secs_f64(req.window_seconds.max(0.0)));
+        let mut seconds = req.window_seconds.max(0.0);
+        if req.window_share > 0.0 {
+            seconds = seconds.min(req.window_share * start.elapsed().as_secs_f64());
+        }
+        let until = deadline.min(Instant::now() + Duration::from_secs_f64(seconds));
         if let Some((found, report)) = window::search(&all, &req.parts, &sheets, length as f32, req.distance, req.window_tries, req.window_iters, &mut rng, until)? {
             placements.retain(|p: &Placement| p.sheet < base);
             for (j, p) in &found {

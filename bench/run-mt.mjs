@@ -1,4 +1,4 @@
-// node bench/run-mt.mjs <job.json> <svgnest|sparrow> [--workers N] [--seconds 60] [--at 5,10,30,60] [--seed 1] [--no-bound] [--window K] [--window-seconds S] [--window-on best|pass] [--save layout.json]
+// node bench/run-mt.mjs <job.json> <svgnest|sparrow> [--workers N] [--seconds 60] [--at 5,10,30,60] [--seed 1] [--no-bound] [--window K] [--window-seconds S] [--window-on best|pass] [--window-share F] [--window-margin SHEETS] [--save layout.json]
 // (--no-bound: passes are not told the best so far, so none stops early; --watch: frames from one pass at a time, at most one per --frame-ms ms)
 // Packs as a host would: one main thread and N - 1 helper threads (worker_threads, default: the cores - 1 in all), the
 // engine's tasks sent round them. Prints one JSON line: when each better layout came, and the best at each mark.
@@ -73,7 +73,7 @@ const onBest = (b) => {
 let rejected = 0, cut = 0, frames = 0;
 // --watch: frames on all along, as the page's watch section open (counted, then dropped: the page's drawing isn't here)
 const watching = rest.includes("--watch");
-const options = { ...(watching ? { onFrame: () => { frames++; }, watching: () => true, frameMs: Number(opt("frame-ms", 0)) } : {}), noBound: rest.includes("--no-bound"), window: Number(opt("window", 0)), windowSeconds: Number(opt("window-seconds", 0)), windowOn: opt("window-on", "pass"), fillHoles: holes === "fill" && !opt("plan"), onProgress: (p) => { rejected = p.rejected; cut = p.cut || 0; }, openHoles: holes === "open", seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
+const options = { ...(watching ? { onFrame: () => { frames++; }, watching: () => true, frameMs: Number(opt("frame-ms", 0)) } : {}), noBound: rest.includes("--no-bound"), window: Number(opt("window", 0)), windowSeconds: Number(opt("window-seconds", 0)), windowOn: opt("window-on", "pass"), windowShare: Number(opt("window-share", 0)), windowMargin: opt("window-margin") == null ? undefined : Number(opt("window-margin")), fillHoles: holes === "fill" && !opt("plan"), onProgress: (p) => { rejected = p.rejected; cut = p.cut || 0; }, openHoles: holes === "open", seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
 const hard = setTimeout(() => finish("hard stop"), (seconds + 120) * 1000);
 let result;
 try {

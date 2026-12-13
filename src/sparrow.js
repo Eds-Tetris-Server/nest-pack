@@ -286,6 +286,9 @@ async function packAll(data, options = {}) {
   // at a time searches the best layout so far instead; that stalls (one layout searched again ends where it ended: 0.776
   // of a sheet on the 19 plates, every seed), the passes' different splits between sheets are what the window needs.
   const windowSheets = quick || options.openHoles ? 0 : options.window || 0, windowSeconds = options.windowSeconds || 0;
+  // (windowShare: the window at most this share of its pass's time; windowMargin: only for passes within this many sheets
+  // of material of the best, before the window)
+  const windowMore = { ...(options.windowShare ? { window_share: options.windowShare } : {}), ...(options.windowMargin != null ? { window_margin: options.windowMargin } : {}) };
   const windowOnBest = windowSheets > 1 && options.windowOn === "best";
   let improving = false, improves = 0;
   const queue = [];
@@ -306,7 +309,7 @@ async function packAll(data, options = {}) {
     const pass = next++;
     const { step, ...options } = passOptions(quick ? 0 : pass);
     const bound = boundNow();
-    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0, ...(bound ? { bound } : {}), ...(windowSheets > 1 && !windowOnBest && pass > 0 ? { window: windowSheets, ...(windowSeconds ? { window_seconds: windowSeconds } : {}) } : {}) };
+    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0, ...(bound ? { bound } : {}), ...(windowSheets > 1 && !windowOnBest && pass > 0 ? { window: windowSheets, ...(windowSeconds ? { window_seconds: windowSeconds } : {}), ...windowMore } : {}) };
     if (inline) {
       watch(frames(pass));
       // (every frame: a pass takes well under a second, so the host plays them back at its own pace)
