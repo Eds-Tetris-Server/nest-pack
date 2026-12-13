@@ -232,6 +232,12 @@ impl SampleEvaluator for TightEvaluator<'_> {
     }
 }
 
+/// Does anything in these contents (at any depth) have to face up? Such contents may not be turned over with their host:
+/// a host copy holding them may only go in a hole the way it is.
+fn holds_fixed(req: &FillRequest, contents: &[Content]) -> bool {
+    contents.iter().any(|c| !req.parts[c.at.part].flip || holds_fixed(req, &c.contents))
+}
+
 struct Filler<'a, 's> {
     watch: FillWatch<'s>,
     req: &'a FillRequest,
@@ -268,9 +274,10 @@ impl Filler<'_, '_> {
                 };
                 let pp = &self.req.parts[p];
                 let at = to_layout(&placed, &crate::Part { outline: vec![], w: pp.w, copies: 0, angles: pp.angles.clone(), flip: pp.flip }, 0, 0.0);
-                // (a filled copy goes in first, with what is in it)
+                // (a filled copy goes in first, with what is in it; turned over, only one holding nothing that has to face
+                // up, or none: see `take_ready`)
                 let inside = if take {
-                    self.ready[p].pop().unwrap_or_default()
+                    self.take_ready(p, at.flip)
                 } else {
                     seen[p] += 1;
                     let r = &self.ready[p];
@@ -279,6 +286,34 @@ impl Filler<'_, '_> {
                 Content { at, contents: inside }
             })
             .collect()
+    }
+
+    /// The contents of a filled copy of `p` going in a hole (`flipped`: turned over), taken from `ready`. Turned over, it
+    /// takes one holding nothing that has to face up; when there is none, it goes in empty: a plain copy when one is left
+    /// over beside the filled ones, or else a filled copy whose contents go back among the copies left (none of them in
+    /// a hole any more).
+    fn take_ready(&mut self, p: usize, flipped: bool) -> Vec<Content> {
+        if !flipped {
+            return self.ready[p].pop().unwrap_or_default();
+        }
+        if let Some(i) = self.ready[p].iter().rposition(|c| !holds_fixed(self.req, c)) {
+            return self.ready[p].remove(i);
+        }
+        // (this copy was counted off `left` already: the filled ones still waiting must have copies left to be)
+        if self.left[p] < self.ready[p].len() as u64 {
+            if let Some(back) = self.ready[p].pop() {
+                self.give_back(&back);
+            }
+        }
+        Vec::new()
+    }
+
+    /// Contents taken out of a hole again: each copy in them (at any depth) is left over once more.
+    fn give_back(&mut self, contents: &[Content]) {
+        for c in contents {
+            self.left[c.at.part] += 1;
+            self.give_back(&c.contents);
+        }
     }
 
     /// A frame of the host copy being filled, if one is due: `before` (its holes done) and `layout` (the one being
@@ -298,7 +333,9 @@ impl Filler<'_, '_> {
     }
 
     /// Fills one copy of `part`'s holes from the copies left, and the holes of what goes in them, `depth` deep.
-    fn fill_part(&mut self, part: usize, depth: usize) -> Vec<Content> {
+    /// `flipped`: this copy lies turned over in its host, so what goes in it is turned over with it: only parts that may
+    /// be.
+    fn fill_part(&mut self, part: usize, depth: usize, flipped: bool) -> Vec<Content> {
         let mut contents = Vec::new();
         // (frames of the host copy itself: not of the parts in its parts' holes, filled after it)
         let watched = self.watch.sink.is_some() && self.watch.host == part && depth == if self.req.small_first { 1 } else { DEPTH };
@@ -313,7 +350,9 @@ impl Filler<'_, '_> {
                     let p = self.ids[k];
                     let item = self.items[k].clone();
                     let item = &item;
-                    if dead[k] || p == part || (!self.req.small_first && self.is_host[p]) || self.left[p] == 0 || item.shape_cd().area() > room {
+                    if dead[k] || p == part || (!self.req.small_first && self.is_host[p]) || self.left[p] == 0 || item.shape_cd().area() > room
+                        || (flipped && !self.req.parts[p].flip)
+                    {
                         continue;
                     }
                     let ib = item.shape_cd().bbox();
@@ -354,7 +393,7 @@ impl Filler<'_, '_> {
         if depth > 1 && !self.req.small_first {
             for c in &mut contents {
                 if !self.containers[c.at.part].is_empty() {
-                    c.contents = self.fill_part(c.at.part, depth - 1);
+                    c.contents = self.fill_part(c.at.part, depth - 1, flipped != c.at.flip);
                 }
             }
         }
@@ -408,7 +447,7 @@ pub fn fill_watching(req: &FillRequest, frames: Option<&mut dyn FnMut(&FillFrame
                 f.watch.host = h;
                 f.watch.copy = f.ready[h].len();
                 f.left[h] -= 1; // (this copy is the host: none of its own copies goes in its holes)
-                let contents = f.fill_part(h, 1);
+                let contents = f.fill_part(h, 1, false);
                 f.left[h] += 1;
                 if contents.is_empty() {
                     break; // the other copies' holes would stay empty too
@@ -426,7 +465,7 @@ pub fn fill_watching(req: &FillRequest, frames: Option<&mut dyn FnMut(&FillFrame
             f.watch.host = h;
             f.watch.copy = filled.iter().filter(|x: &&Filled| x.host == h).count();
             f.left[h] -= 1; // (this copy is the host: none of its own copies goes in its holes)
-            let contents = f.fill_part(h, DEPTH);
+            let contents = f.fill_part(h, DEPTH, false);
             if contents.is_empty() {
                 f.left[h] += 1;
                 break; // the other copies' holes would stay empty too

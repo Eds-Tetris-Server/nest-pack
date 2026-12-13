@@ -83,6 +83,29 @@ test("fill: a part in a part in a hole (the ring in the frame, a disc in the rin
   }
 });
 
+// A part that has to face up, in a ring that goes turned over into a frame's hole, would be turned over with the ring:
+// the fill only turns over a part holding nothing that has to face up (either order, any seed).
+test("fill: nothing that has to face up is turned over with the part it lies in", () => {
+  const square = (id, s, rim, check) => ({ id, copies: 2, w: s, h: s, t: 6, up: "any", check,
+    outline: [0, 0, 0, s, 0, 0, s, s, 0, 0, s, 0], holes: [[rim, rim, 0, rim, s - rim, 0, s - rim, s - rim, 0, s - rim, rim, 0]] });
+  const data = parsed(exportOf([square("Frame", 320, 50, "21,22,23"), square("Ring", 170, 15, "24,25,26"),
+    lPart({ copies: 4, up: "fixed" }), rationalDisc({ copies: 4 })]));
+  const up = new Map(data.parts.map((p) => [p.id, p.up]));
+  let fixedIn = 0;
+  for (const smallFirst of [true, false]) {
+    for (let seed = 1; seed <= 10; seed++) {
+      const plan = sparrow.holesPlan(data, { seed, smallFirst });
+      const walk = (cs, over) => { for (const c of cs) {
+        const turned = over !== !!c.flip;
+        if (up.get(c.id) === "fixed") { fixedIn++; assert.ok(!turned, `${smallFirst ? "small" : "big"} first, seed ${seed}: an L turned over`); }
+        walk(c.contents || [], turned);
+      } };
+      for (const f of plan) walk(f.contents, false);
+    }
+  }
+  assert.ok(fixedIn > 0, "some L went in a hole");
+});
+
 // The synthetic jobs: smallest holes first gets what a good fill gets; either order's plan passes the check.
 for (const c of cases()) {
   test(`fill on the "${c.name}" job: ${c.ideal.inHoles} parts in holes, ${c.ideal.depth} deep, right however the hosts lie`, () => {

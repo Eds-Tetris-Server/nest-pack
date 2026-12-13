@@ -161,3 +161,17 @@ Watching it work (2026-12-11), plates-160 with fillHoles, Flow, 8 threads, 90 s,
 
 The same layouts, about as many passes: the cost is within the runs' spread (before, watching ran every pass on one
 worker, about a seventh of the passes on 8 threads). Every frame stays the default, for a smooth slowed-down playback.
+
+## Big sheet, parts in holes (2026-12-13, branch fill-flip)
+
+The 171 robot plates (the 160 plus 11 others), 2 copies each (342), sheet 3000 × 1500, margin 10, distance 2;
+`--holes fill --seed 1`, 180 s, flow with 16 workers. Before the fix every layout failed the check: the fill turned a
+plate over in a hole while a plate in its own hole had to face up (so it was turned over with it).
+
+| at | first layout | 30 s | 60 s | 120 s | 180 s |
+|---|---|---|---|---|---|
+| master (57eaf50) | none | none | none | none | none |
+| fill-flip | 20.5 s | 3, 80% | 2, 81% | 2, 84% | 2, 84% |
+
+26 parts in holes. Without parts in holes (master, seed 1): 3 sheets, 79% (flow, 16 workers), the same on the
+thinkpad (11 workers) at 107 s.
