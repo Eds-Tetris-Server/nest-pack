@@ -241,3 +241,28 @@ the window over all sheets with 5 s a pass, Nestbolt as its browser Portfolio (8
 The window reaches 1.661 on the 19 plates by 25–30 s (Nestbolt: by 90 s). On the bigger jobs with 8 cores it is no
 better than master: master's many passes already find good splits, and each window pass costs 5 s of a worker.
 Layouts, traces and the page generator: nest-pack-data bench/nestbolt/mc and render-compare3.mjs.
+
+### Flow, 16 cores: the window given the time of its own pass (2026-12-13)
+
+A fixed window costs passes on a big job. Two options were added: `window_share` (the window gets at most this share of
+the time its pass took) and `window_margin` (only after a pass within this much material of the best so far). Flow
+(Ryzen AI MAX+ 395, 16 cores, one thread per core, 40/60/93 W on 100 W USB-C), one run at a time, 120 s, seeds 1 and 2;
+nest-pack with 16 workers, Nestbolt as its portfolio of 16 processes. Sheets of material at 120 s:
+
+| setting | 160 plates | 342 plates | first layout |
+|---|---|---|---|
+| master | 8.359 / 8.361 | 2.050 / 2.061 | 5.4–7.1 s |
+| window 12, 5 s | 8.359 / 8.345 | 2.050 / 2.061 | 6.2–8.1 s |
+| window 12, 5 s, margin 0.05 | 8.359 / 8.345 | 2.050 / 2.061 | 6.7–6.8 s |
+| window 12, 30 s, share 1 | 8.224 / 8.231 | 2.050 / 2.082 | 5.8–8.9 s |
+| **window 12, 30 s, share 1, margin 0.1** | **8.231 / 8.215** | 2.050 / 2.082 | 5.6–7.2 s |
+| Nestbolt | 8.220 / 8.238 | 2.072 / 2.070 | 14.1–14.5 s |
+
+- **160 plates:** share+margin averages 8.223 against Nestbolt's 8.229 — level, with the first layout twice as early.
+  The margin filter pays for itself: share alone falls to 53–69 passes, share+margin keeps 105–109 and ends as well.
+- **342 plates:** nest-pack already beats Nestbolt here on 16 cores, window or not (2.050–2.061 against 2.070–2.072).
+  The window still costs passes on this job (25–37 against master's 101–129) and loses 0.02 on seed 2: it wants
+  `window_margin` tighter, or no window at all when a pass is this cheap.
+- All runs with `--holes none`: no part is placed in another's hole, since Nestbolt has no such feature.
+
+Layouts, traces and the page generator: nest-pack-data bench/nestbolt/flow60 and render-compare4.mjs.
