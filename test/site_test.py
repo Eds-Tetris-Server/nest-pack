@@ -241,6 +241,15 @@ async def steps(browser, url, export, seconds):
     live = await wait_for(browser, "document.getElementById('nestlive').open && !!document.querySelector('#nestliveview svg .zone')", 60)
     yield "... with Watch it work open, Texas drawn in it", live is True
     await browser.js("(() => { document.getElementById('neststop').click(); document.getElementById('nestlive').open = false; return true; })()")
+    # The plate demos: 160 plates round the first sheet's used corner, and 342 on a laser bed (a first layout each).
+    for button, link, count in (("nest160", "#plates160", 160), ("nestlaser", "#laser", 342)):
+        await browser.go("about:blank")
+        await browser.open_link(url + link)
+        got = await wait_for(browser, CHECK, 180)
+        yield f"{link} loads its demo and nests {count} plates ({(got or {}).get('head', '')[:60]!r})", (
+            bool(got) and got.get("type") != "timeout" and got["problems"] == [] and got["placed"] + len(got["missing"]) == count)
+        await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+        yield f"... and the {button} button is on the page", await browser.js(f"!!document.getElementById({json.dumps(button)})")
     await browser.go("about:blank")
     await browser.open_link(url + "#watch")
     seen = await wait_for(browser, "!!document.querySelector('#nestliveview svg')", 60)

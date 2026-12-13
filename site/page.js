@@ -13,6 +13,8 @@ function fromHash() {
   if (hash === "#demo") { loadDemo(); return; }
   if (hash === "#watch") { $("nestlive").open = true; loadDemo(); return; }
   if (hash === "#texas") { loadTexas(); return; }
+  if (hash === "#plates160") { loadDemo("demo-160.json"); return; }
+  if (hash === "#laser") { loadDemo("demo-laser.json"); return; }
   if (!hash.startsWith("#nest=")) return;
   history.replaceState(null, "", location.pathname + location.search);
   let text = hash.slice("#nest=".length);
@@ -264,6 +266,10 @@ async function loadDemo(file = "demo.json") {
   start();
 }
 $("nestdemo").addEventListener("click", () => loadDemo());
+// Robot plates from FRC teams' public Onshape documents: 160 on 1000 × 600 sheets, the first already partly cut (a
+// keep-out where its used corner is); and those plus 11 more, two of each (342), on a 3000 × 1500 laser bed, 2 mm apart.
+$("nest160").addEventListener("click", () => loadDemo("demo-160.json"));
+$("nestlaser").addEventListener("click", () => loadDemo("demo-laser.json"));
 // How many Rhode Islands (the mainland) fit in Texas: one sheet, everything outside Texas a no-go zone, 1 mm = 1 km. 272 of them have
 // Texas's area. Outlines: US Census Bureau cartographic boundaries (1:500,000, 2023), drawn equal-area.
 function loadTexas() {
