@@ -24,9 +24,22 @@ function fromHash() {
     // Not encoded right: parseExport() below says what is wrong with it.
   }
   $("nestin").value = text;
+  holesFromExport(text);
   start();
 }
 addEventListener("hashchange", fromHash);
+
+// Parts in holes is the export's (settings.partsInHoles): the box shows what an export says when it is pasted or loaded,
+// and what the box says is what gets packed.
+function holesFromExport(text) {
+  try {
+    const said = JSON.parse(text)?.settings?.partsInHoles;
+    if (typeof said === "boolean") $("nestholes").checked = said;
+  } catch {
+    // (not JSON: parseExport says so when it nests)
+  }
+}
+$("nestin").addEventListener("input", () => holesFromExport($("nestin").value));
 
 // ---------------------------------------------------------------- nesting
 
@@ -186,7 +199,12 @@ function start() {
   stopNesting();
   $("nestproblem").hidden = true;
   const text = $("nestin").value.trim();
-  const parsed = parseExport(text);
+  let parsed = parseExport(text);
+  // (the box's answer goes in the export as its settings.partsInHoles; a "nest-layout 3" export, which can't carry it,
+  // is read as 4, which differs from 3 only by the settings it adds)
+  if (!parsed.error) {
+    parsed = parseExport({ ...parsed.data, format: "nest-layout 4", settings: { ...parsed.data.settings, partsInHoles: $("nestholes").checked } });
+  }
   if (parsed.error && cutOff(text)) parsed.error = cutOffMessage(text);
   if (!parsed.error && !canWatch() && (parsed.data.settings.keepOut?.length || parsed.data.settings.maxSheets)) {
     parsed.error = "No-go zones and a limit on the sheets need WebAssembly, which is off in this browser.";
@@ -227,7 +245,6 @@ function start() {
   // The seed is the text as pasted, spaces and all: the same text runs the same tries, and a space anywhere runs others.
   const run = startNesting(data, {
     seed: $("nestin").value,
-    partsInHoles: $("nestholes").checked,
     onBest: (b) => { best = b; tries = b.tries; showBest(); showState(); },
     onProgress: (p) => { tries = p.tries; },
     ...(can ? { onFrame, watching: $("nestlive").open } : {}),
@@ -258,6 +275,7 @@ async function loadDemo(file = "demo.json") {
     const response = await fetch(new URL(file, import.meta.url));
     if (!response.ok) throw new Error(response.statusText);
     $("nestin").value = (await response.text()).trim();
+    holesFromExport($("nestin").value);
   } catch {
     $("nestproblem").textContent = "The demo could not be loaded.";
     $("nestproblem").hidden = false;

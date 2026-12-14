@@ -55,7 +55,7 @@ page always runs this version of nest-pack.
   passes are quick (on 160 robot plates: about 6 s to read them in, 0.3 s for a quick pass). Parts without a grain are
   tried at quarter turns, and every fourth pass in 45° steps; a part whose box fits the sheet at no quarter turn also
   gets the angle where it fits best (to 0.5°), in every pass, so a plate that only fits on the slant still goes on.
-- **Parts in holes** (sparrow engine; `startNesting`'s `partsInHoles`, the engine's `pack(data, { fillHoles: true })`): before
+- **Parts in holes** (sparrow engine; the export's `settings.partsInHoles`, the engine's `pack(data, { fillHoles: true })`): before
   packing, the holes a part could go in are filled (`holesPlan`, the engine's `fill`; on a helper, alone, as passes
   beside it only slowed it down): the parts with the smallest
   holes first, each hole a container of its own (shrunk by half the distance), and the biggest part that finds a clear

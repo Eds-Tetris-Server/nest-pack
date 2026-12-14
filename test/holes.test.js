@@ -296,3 +296,24 @@ test("sparrow with fillHoles: never places fewer parts, or uses more sheets, tha
     }
   }
 });
+
+// Whether parts go in holes is the export's: settings.partsInHoles. A frame that fills its sheet and a part that fits
+// only in its hole: one sheet when the export asks for parts in holes, two when it doesn't or says nothing.
+test("settings.partsInHoles (nest-layout 4): the export says whether parts go in holes; anything but true or false is refused", async () => {
+  const { pack, parseExport } = await import("../src/index.js");
+  const rect = (w, h) => [0, 0, 0, w, 0, 0, w, h, 0, 0, h, 0];
+  const job = (partsInHoles) => ({ format: "nest-layout 4", units: "mm",
+    settings: { sheet: { width: 320, height: 320, margin: 5 }, distance: 2, ...(partsInHoles === undefined ? {} : { partsInHoles }) },
+    parts: [{ id: "frame", copies: 1, w: 300, h: 300, up: "any", check: "f", outline: rect(300, 300), holes: [[50, 50, 0, 250, 50, 0, 250, 250, 0, 50, 250, 0]] },
+            { id: "block", copies: 1, w: 100, h: 100, up: "any", check: "b", outline: rect(100, 100) }] });
+  for (const [said, sheets] of [[true, 1], [false, 2], [undefined, 2]]) {
+    const data = parsed(job(said));
+    const result = await pack(data, { maxTries: 6, seed: 1 });
+    assert.equal(result.best.sheets, sheets, `partsInHoles ${said}`);
+    assert.deepEqual(checkLayout(data, result.best.layout).problems, []);
+  }
+  assert.match(parseExport(job("yes")).error, /Parts in holes/);
+  // only in nest-layout 4: a nest-layout 3 export with it is refused, as with no-go zones and a sheet limit
+  assert.match(parseExport({ ...job(true), format: "nest-layout 3" }).error, /nest-layout 4/);
+  assert.equal(parseExport({ ...job(undefined), format: "nest-layout 3" }).error, undefined);
+});

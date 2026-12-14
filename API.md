@@ -75,7 +75,7 @@ nest-pack falls back to an older, weaker packer, which can't do no-go zones or a
 ## What stays the same
 
 Everything up to [Everything else](#everything-else) is stable: it keeps its name, its arguments and its meaning for as long as `API_VERSION`
-(exported, now **1**) is the same, even when the packing engine is replaced. New optional settings and new fields may be added,
+(exported, now **2**) is the same, even when the packing engine is replaced. New optional settings and new fields may be added,
 so ignore fields you don't know. The formats have [versions of their own](FORMAT.md#the-export).
 
 Not promised: which layouts you get (a new version may pack differently), how fast, the text of messages, and what is under
@@ -102,7 +102,6 @@ Starts packing in workers and returns at once. All options are optional:
 | `onProgress(progress)` | | Called as tries finish: `{ tries, rejected }`. |
 | `quietMs` | 60000 | Ends after this many ms without a better layout. `Infinity`: only `stop()` ends it. |
 | `workers` | the cores but one, at least 2 | How many workers in all. One hands out the work, the others pack. Use fewer when your page has other work to do, such as a 3D view. 1 works too (that worker packs alone and hands out nothing), but isn't recommended: keep at least 2. |
-| `partsInHoles` | `false` | Put small parts in the holes of big ones. |
 | `seed` | from the parts and settings | A number or text. The same seed, parts and version try the same things in the same order; only when it stops depends on time. Give another seed for another run. |
 | `createWorker()` | nest-pack's own file | Gives a new Worker of `nest-pack/worker` ([bundlers](#installing)). Called once per worker. |
 | `onFrame`, `watching` | | [Watching it work](#watching-it-work). |
@@ -217,7 +216,7 @@ Give `onFrame` to show the packing as it happens. One worker does the watched pa
 | `push` | A part is pushed in and the others move aside. |
 | `gave up` | That didn't work; the part waits for a later sheet. |
 | `press` | The last sheet is pressed together. |
-| `fill`, `full` | With `partsInHoles`: `part` went into a hole, or no more fit. Also has `host`, `copy` and `inside`: whose hole, which copy, and how many are in it. |
+| `fill`, `full` | With [`settings.partsInHoles`](FORMAT.md#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4): `part` went into a hole, or no more fit. Also has `host`, `copy` and `inside`: whose hole, which copy, and how many are in it. |
 
 - **`frameSvg(data, frame)`** → text: the sheet being filled, drawn as [`svg`](#svg) does. Parts that overlap also get the class `hot`, and a `clash`
   path, red unless you style it, lies over where they do.
@@ -230,7 +229,7 @@ Give `onFrame` to show the packing as it happens. One worker does the watched pa
 
 In Node, or inside a worker of your own, `pack(data, options)` packs on one thread with the same engine. It isn't part of the stable API.
 
-- `onBest`, `onProgress`, `quietMs`, `seed` and `partsInHoles` are as for [`startNesting`](#startnesting). Every layout `onBest` gets has passed `checkLayout`.
+- `onBest`, `onProgress`, `quietMs` and `seed` are as for [`startNesting`](#startnesting). Every layout `onBest` gets has passed `checkLayout`.
 - `maxTries` ends it after so many tries, and `shouldStop()`, asked after every try, when it gives `true`.
 - It gives a promise of `{ best, tries, tooBig, none }`, with `best` `{ layout, sheets }` or `null`. It rejects when a job with no-go zones or `maxSheets` can't run
   because there is no WebAssembly.
