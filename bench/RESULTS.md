@@ -688,3 +688,53 @@ How it works, which explains the figures, and none of which is a fault:
 
 So the gap to the tools a team has to hand is much wider than the gap to research code: about 2.5 points of density to
 sparrow, against 16 to 32 percent of material to ITKAN.
+
+### The window's size against the job's sheet count, and what Nestbolt already does (2026-12-14, the workstation)
+
+Phase 4 of the merge suite compared `window 12, 30 s, share 1, margin 0.1` against `window 2, 5 s` and credited the
+win to K. That comparison moved four things at once, and every job in it filled at most 9 sheets, so `window 12` was
+"all sheets" throughout and K was never really varied. This run moves K alone -- seconds 5, share 1, margin 0.1 held
+fixed -- over jobs filling 2, 9, 13 and 20 sheets, plus one arm at K = all with 30 s to separate size from time.
+
+The bigger jobs come from shrinking the SHEET, not from adding copies: the same 171 plates filtered to those that fit,
+so nothing is left over and the part count stays near-constant (19, 160, 167, 159) while the sheet count rises. Adding
+copies instead confounds sheet count with part count, and at 684 copies no fill completes at all (25 passes in 300 s,
+no layout).
+
+Sheets of material at 240 s, 4 workers, 3 seeds, against master at the same flags and seeds:
+
+| job | sheets | master | K=2 | K=4 | K=8 | K=16 | K=all | K=all, 30 s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 19 Arm Plates | 2 | 1.7630 | -0.0873 | -0.0847 | -0.0873 | -0.0830 | -0.0873 | -0.0873 |
+| 160 plates | 9 | 8.3871 | +0.0000 | -0.0287 | -0.0573 | -0.0533 | -0.0533 | **-0.1137** |
+| 167 plates, 700 x 500 | 13 | 11.6657 | +0.0000 | -0.0467 | -0.0730 | -0.0667 | -0.0633 | **-0.2210** |
+| 159 plates, 500 x 400 | 20 | 19.0373 | -0.0013 | -0.1673 | -0.2377 | -0.2207 | -0.2543 | **-0.4243** |
+
+- **Time in the window matters more than how many sheets are in it.** At K = all, 5 s to 30 s a pass is worth -0.060,
+  -0.158 and -0.170 on the three big jobs, and K = all with 30 s is the best arm on every job. Among K >= 4 the size
+  differences sit inside the seed spread (sd 0.012 to 0.044 on three seeds), so this run cannot rank them.
+- **K = 2 does nothing** on any job of 9 sheets or more: +0.0000, +0.0000, -0.0013. Two sheets is too narrow to move
+  anything, which is why phase 4's short-window arm returned master's numbers byte for byte.
+- **What tracks the sheet count is the size of the prize, not the best K:** -0.11 at 9 sheets, -0.22 at 13, -0.42 at 20.
+  The window is worth most exactly where nest-pack has the most sheets to get wrong.
+- Phase 5 adds `share 1, margin 0.1` to every arm, including K = 2; phase 4's bare `window 2, 5 s` reached -0.102 on
+  the 19 plates against -0.087 here. So share and margin keep a big job's passes cheap and cost the small job about
+  0.015.
+
+**Nestbolt has had this since before the version benchmarked here.** Its `crates/core/src/sheets.rs` carries
+`pub window: usize` -- "Number of trailing sheets laid end to end in one virtual strip" -- defaulting to a literal 12,
+and that field is present at the v0.3.0 tag, the release every comparison in this file was run against. Its
+`sheets/vstrip.rs` lays the trailing sheets end to end as one fixed-height strip separated by thin walls (container
+holes) and runs Sparrow's exploration and compression over the window, with earlier sheets frozen; the virtual strip
+first appears in a commit titled "Add virtual-strip Sparrow separator for fixed sheets". So the comparisons above and
+earlier in this file put an unwindowed nest-pack against a windowed Nestbolt, and part of the remaining gap on the 160
+was this.
+
+Three things it does that this branch's window does not:
+
+- it attempts to **delete a sheet outright** every third portfolio pass (`remove-sheet` and `repair-sheet` in
+  `crates/core/src/optimize.rs`), over the whole job and independent of the window;
+- it **moves the least-filled sheet to the end** so that sheet falls inside the window;
+- it **pulls the next frozen sheet in** once one has been eliminated.
+
+Nestbolt is MIT (github.com/skulitom/Nestbolt); nothing of its code is used here, only its published behaviour.
