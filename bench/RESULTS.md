@@ -398,3 +398,43 @@ shrinks the strip's *width*, while what fails here is that a second *row* never 
 
 So the next place to look is the fill step, which is what decides how many rows a sheet gets; nothing in the press can
 add one. None of this was left in the code: the engine is as it was, and the suite passes 99 of 99.
+
+#### What the gaps actually are, and when a part stops fitting
+
+Four square boxes on a square sheet, the boxes shrinking, reading the arrangement rather than the count. A valid
+borderline layout (four boxes of 0.9885 on a 2 x 2 sheet, checked: nothing missing, no overlap) gives the gaps
+directly:
+
+| | |
+|---|---|
+| between two parts | 0.0100 = SLACK |
+| from a part to the sheet edge | about 0.0065 |
+
+So a row of n parts needs `n * size + (n - 1) * 0.01 + 2 * 0.006 <= sheet`. The edges cost about half a slack each,
+not a whole one, as the earlier note here said. That rule holds everywhere it was checked: two across on a 2.0 sheet
+at size <= 0.989 (0.9885 fits, 0.990 does not), two up on a 1.2 sheet at <= 0.589 (0.588 fits, 0.591 does not), and
+two 50 mm squares needing a sheet 100.022 tall (100.02 fails, 100.05 works).
+
+On a **square** sheet both directions cross together, so four boxes go straight from one per sheet to all four:
+
+| box on a 2 x 2 sheet | on one sheet |
+|---|---|
+| 0.991, 0.990 | 1 |
+| 0.9885 and below | 4, as 2 x 2 |
+
+On a **2 x 1.2** sheet the two directions separate, and each switch lands at its own geometric limit:
+
+| box | on one sheet |
+|---|---|
+| 1.008, 0.995 | 1 |
+| 0.96, 0.90 | 2 across |
+| 0.60, 0.591 | 3 across |
+| 0.588 and below | 4, as 2 x 2 |
+
+Every transition is within a thousandth of where the geometry allows it: the packer fits as many as can possibly fit.
+
+**This corrects the "it needs about 0.5% of room" above.** That figure came from the eight-square case, which wants a
+four-by-two grid. A two-by-two grid is found with no room to spare at all. So the limit is not a blanket clearance:
+small tight arrangements are found exactly, and large tight grids are what the search misses. That also softens the
+verdict on terashima2, whose instances have 15 to 60 pieces: they will be hard for the second reason, not the first,
+and an eroded variant would be testing the search rather than the clearance.
