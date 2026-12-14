@@ -698,8 +698,9 @@ fixed -- over jobs filling 2, 9, 13 and 20 sheets, plus one arm at K = all with 
 
 The bigger jobs come from shrinking the SHEET, not from adding copies: the same 171 plates filtered to those that fit,
 so nothing is left over and the part count stays near-constant (19, 160, 167, 159) while the sheet count rises. Adding
-copies instead confounds sheet count with part count, and at 684 copies no fill completes at all (25 passes in 300 s,
-no layout).
+copies instead confounds sheet count with part count, and at 684 copies no fill completes at all -- a 300 s probe
+returned no layout from 25 passes. (That probe was run interactively and its record was not kept, so it is a note, not
+evidence on disk.)
 
 Sheets of material at 240 s, 4 workers, 3 seeds, against master at the same flags and seeds:
 
@@ -710,16 +711,26 @@ Sheets of material at 240 s, 4 workers, 3 seeds, against master at the same flag
 | 167 plates, 700 x 500 | 13 | 11.6657 | +0.0000 | -0.0467 | -0.0730 | -0.0667 | -0.0633 | **-0.2210** |
 | 159 plates, 500 x 400 | 20 | 19.0373 | -0.0013 | -0.1673 | -0.2377 | -0.2207 | -0.2543 | **-0.4243** |
 
-- **Time in the window matters more than how many sheets are in it.** At K = all, 5 s to 30 s a pass is worth -0.060,
-  -0.158 and -0.170 on the three big jobs, and K = all with 30 s is the best arm on every job. Among K >= 4 the size
-  differences sit inside the seed spread (sd 0.012 to 0.044 on three seeds), so this run cannot rank them.
-- **K = 2 does nothing** on any job of 9 sheets or more: +0.0000, +0.0000, -0.0013. Two sheets is too narrow to move
-  anything, which is why phase 4's short-window arm returned master's numbers byte for byte.
+- **Time in the window appears to matter more than how many sheets are in it.** At K = all, 5 s to 30 s a pass is worth
+  -0.060, -0.158 and -0.170 on the three big jobs, and K = all with 30 s is the best arm on every job. Said at the
+  strength three seeds earn, though: paired per seed, only `small-700` clears 95 % (t = -5.24, df = 2, critical 4.303);
+  the 160 and `small-500` do not. The reading rests on the point estimates agreeing in sign and size, not on
+  significance.
+- **Among K >= 8 the size differences are indistinguishable** (all |t| < 1). Below that they are not: K = 4 is worse
+  than K = 8 on all three big jobs (+0.029, +0.026, +0.070), and on `small-500` K = 4 against K = all is +0.087 with
+  t = +5.57, which clears 95 %. So the evidence for "time beats size" is no stronger than the evidence for that one
+  size effect; what separates them is the magnitudes, not the statistics.
+- **K = 2 does nothing** at the 240 s mark on any job of 9 sheets or more: +0.0000, +0.0000, -0.0013. Two sheets is too
+  narrow to move anything that lasts. (That does not explain phase 4's short-window arm, which differs from master at
+  most marks -- on the 160, +0.250 at 10 s and -0.021 at 20 s, only reaching 0.000 at 240 s -- and carried no `share` or
+  `margin` either.)
 - **What tracks the sheet count is the size of the prize, not the best K:** -0.11 at 9 sheets, -0.22 at 13, -0.42 at 20.
   The window is worth most exactly where nest-pack has the most sheets to get wrong.
 - Phase 5 adds `share 1, margin 0.1` to every arm, including K = 2; phase 4's bare `window 2, 5 s` reached -0.102 on
-  the 19 plates against -0.087 here. So share and margin keep a big job's passes cheap and cost the small job about
-  0.015.
+  the 19 plates against -0.087 here, and paired on seeds 1-3 the difference is consistently signed (+0.022, +0.015,
+  +0.008). So share and margin appear to cost the small job about 0.015. This is inferred by subtracting two phases run
+  at different times with different seed counts -- no arm tested it directly, and the usual explanation (that they keep
+  a big job's passes cheap) is asserted here, not measured.
 
 **Nestbolt has had this since before the version benchmarked here.** Its `crates/core/src/sheets.rs` carries
 `pub window: usize` -- "Number of trailing sheets laid end to end in one virtual strip" -- defaulting to a literal 12,
@@ -727,8 +738,8 @@ and that field is present at the v0.3.0 tag, the release every comparison in thi
 `sheets/vstrip.rs` lays the trailing sheets end to end as one fixed-height strip separated by thin walls (container
 holes) and runs Sparrow's exploration and compression over the window, with earlier sheets frozen; the virtual strip
 first appears in a commit titled "Add virtual-strip Sparrow separator for fixed sheets". So the comparisons above and
-earlier in this file put an unwindowed nest-pack against a windowed Nestbolt, and part of the remaining gap on the 160
-was this.
+earlier in this file put an unwindowed nest-pack against a windowed Nestbolt. Whether that accounts for part of the
+remaining gap on the 160 is an inference, not a measurement: no run here had Nestbolt's own window turned off.
 
 Three things it does that this branch's window does not:
 
