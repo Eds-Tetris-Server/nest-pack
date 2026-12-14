@@ -651,3 +651,40 @@ Two consequences:
 
 So the trade is: nest-pack gives nearly the same answer every time, and Nestbolt a better answer on average and a much
 better one sometimes.
+
+### Against ITKAN Nest (2026-12-14)
+
+ITKAN Nest (github.com/soulflowxd/itkan-nest, PolyForm Noncommercial 1.0.0) is an FTC/FRC sheet-nesting workspace, so
+it is the tool an FRC team would actually reach for, rather than research code. Its nester
+(`src/lib/reference/nesting.ts`) was called unmodified through its own `nestOntoStock`, on the same exports nest-pack
+is benchmarked on, with the same outlines (nest-pack's `sampleLoops`), the same spacing and margin from each job, the
+same four angles, and `allowInsideHoles: true` as its app passes. Its placements were then scored by nest-pack's own
+measure. The harness is in nest-pack-data bench/itkan (none of its code is in this repo; its licence is not ours).
+
+Sheets of material -- full sheets plus how far the last is used along the width:
+
+| job | nest-pack | Nestbolt | ITKAN |
+|---|---|---|---|
+| 19 Arm Plates, 1000 × 600 | **1.661** | 1.660 | 1.969 |
+| 160 plates, 1000 × 600 | **7.836** (fill + window), 8.071 (fill), 8.359 (neither) | 8.220 | 9.717 |
+| 342 plates, 3000 × 1500 | **1.941** (fill), 2.050 (neither) | 2.070 | 2.874 |
+
+Against ITKAN that is **16% less material on the 19 plates, 19% on the 160, and 32% on the 342** -- on the last, two
+sheets rather than three. Every ITKAN layout was checked and is sound: all parts placed, nothing over a margin, no
+overlap. The areas it reports placing match the jobs' own outline areas to the digit, which is what says the
+millimetre-to-inch conversion either way is right.
+
+How it works, which explains the figures, and none of which is a fault:
+
+- **One pass, biggest part first, on a raster grid.** No improvement loop, so nothing moves once placed.
+- **No randomness at all** (`Math.random` does not appear in the nester). It is deterministic: a seed means nothing
+  and one run is the answer. The only engine here whose spread across seeds is zero by construction.
+- **Cells are `max(gap / 3, longest edge / 900)`**, so a 10 mm spacing gives a 3.33 mm grid and every outline is
+  rounded outward onto it. A sheet over about 3 m is held at `longest edge / 900` however fine the spacing.
+- **Past 40 parts only its cheapest strategy runs**, which is where every job here sits.
+- **No time budget.** One pass took 2.8 s, 57 s and 94 s on the three jobs (one Thinkpad core) against nest-pack's
+  first layout at 0.2 s, 5.4 s and 8.3 s on Flow -- so nest-pack's *first* answer is already better than ITKAN's final
+  one, and sooner.
+
+So the gap to the tools a team has to hand is much wider than the gap to research code: about 2.5 points of density to
+sparrow, against 16 to 32 percent of material to ITKAN.
