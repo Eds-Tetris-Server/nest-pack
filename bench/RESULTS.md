@@ -483,3 +483,29 @@ That splits the fix in two, and only the first half is easy:
 - **It does not fix exact division.** Two parts filling a sheet still need the 0.01 between them and the separator's
   ~0.007 on top. Closing that means SLACK going to zero between parts, which is the one thing it cannot do: it is what
   keeps parts from overlapping once positions are rounded to 0.001 mm.
+
+#### The search threshold is relative, not absolute
+
+Four 500 x 500 quarters on a square sheet, the sheet growing:
+
+| sheet | spare | |
+|---|---|---|
+| 1000.05 | 0.005% | 2 sheets |
+| 1000.5 | 0.05% | 2 sheets |
+| **1001** | **0.1%** | **all four on one** |
+| 1005 | 0.5% | all four on one |
+
+So the packer needs roughly **0.1% of the sheet** to find a two-by-two grid, not a fixed fraction of a millimetre, and
+nearer 0.5% for the harder four-by-two of the eight-square case. This corrects "every transition is within a
+thousandth of where the geometry allows it" above: on the 2 mm sheet used there, the geometric floor (0.023 mm) is
+already 1.15% of the sheet, past the threshold, so geometry was always what bound. On a 1000 mm sheet the two are a
+factor of twenty apart and the search threshold is what bites.
+
+Two practical consequences:
+
+- A negative margin would be the natural way to hand a test case the room, but `src/format.js` rejects `margin < 0`.
+  Since the margin is only a smaller rectangle, stating the sheet larger is the identical operation and needs no
+  change.
+- For an ESICUP bin-packing conversion, bins want stating 0.1% larger (1001 x 1001 for a 1000 x 1000 bin), not a few
+  hundredths. That cannot change the integer optimum -- 0.1% of extra area is nowhere near enough for N-1 bins to hold
+  a perfect N-bin tiling -- so the published optimum stays the right target, with the enlargement documented.
