@@ -327,3 +327,39 @@ An **earlier run of this table was wrong** and is not kept: the converter read t
 instance silently got nest-pack's default 0/90/180/270. shapes0, which allows no rotation at all, came out 5.2 points
 *above* the published mean, which is what gave it away. The converter now refuses an item that states no orientation
 rather than letting the default stand.
+
+### How much room the packer needs (2026-12-14)
+
+Eight 50 mm squares that exactly tile a 200 x 100 sheet, two rows of four, 12 s a run. The sheet was then given a
+little more room than the squares strictly need:
+
+| sheet bigger by | sheets of material | |
+|---|---|---|
+| 0 (exact) | 2.500 | split over three sheets |
+| 0.05% | 1.250 | split |
+| 0.1% | 1.250 | split |
+| **0.5%** | **0.995** | all eight on one |
+| 1% | 0.991 | all eight on one |
+| 5% | 0.953 | all eight on one |
+
+There is a cliff between 0.1% and 0.5%. With half a percent to play with, the packer finds the two-by-four
+arrangement and comes within 0.5% of the ideal; with a tenth of a percent it fails outright and wastes a quarter of
+a sheet.
+
+This is **not** the engine's 0.01 mm slack: at 0.1% the slack fits comfortably, and shrinking the squares instead of
+growing the sheet (49.97 mm, which leaves room for every gap and both edges) fails in the same way. Scaling the whole
+instance up changes nothing either, in either direction. The separator moves overlapping parts apart, and with no room
+to slide past one another it cannot reach a tight arrangement at all.
+
+Two things follow:
+
+- **jakobs2** is a tight instance, and this is why it stops at 80.40%. Nine seeds at 120 s give 80.30 to 80.50, and a
+  single run of 1200 s -- the paper's own budget -- is still at 80.40%, with its last improvement at 80 seconds out of
+  2201 layouts tried. Neither more time nor a different start moves it; the wall is the clearance, not the search.
+- **ESICUP's terashima2** (480 irregular bin-packing instances, 1000 x 1000 bins, each with a known optimum) is
+  therefore not a useful benchmark here, however it is converted. Its optima are exact tilings with zero waste, which
+  is the far side of the cliff. An eroded variant, each instance given 0.5% or 1% of clearance, would be a fair test of
+  whether a known tiling can be reconstructed once there is room to move.
+
+Real jobs are nothing like these: parts are cut with a kerf and a spacing between them, so a sheet always carries a few
+percent of clearance. The cliff is a limit of the method, not of the tool in use.
