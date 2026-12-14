@@ -13,5 +13,7 @@ cp -r site "$out"/site
 rm "$out"/site/build-artifact.sh
 mkdir -p "$out"/src
 cp -r src/*.js src/sparrow src/vendor "$out"/src/
-sed 's|^<html lang="en">$|<html lang="en" data-window>|' index.html > "$out"/index.html
+sed -e 's|^<html lang="en">$|<html lang="en" data-window>|' \
+  -e 's|^  <title>nest-pack</title>$|&\n  <meta name="claude:search" content="A nesting tool that packs flat parts onto sheets for laser or CNC cutting, in the browser. Paste a parts export or load a demo, watch the packer place and press the parts, then copy the layout or download a DXF. Sheets are drawn as outlines with coloured parts.">|' \
+  index.html > "$out"/index.html
 grep -q '<html lang="en" data-window>' "$out"/index.html || { echo "index.html: no <html lang=\"en\"> line to switch" >&2; exit 1; }
