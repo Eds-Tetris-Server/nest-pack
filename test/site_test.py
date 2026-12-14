@@ -147,7 +147,7 @@ async def steps(browser, url, export, seconds):
     yield "no team branding", await browser.js(
         "!/4481|Rembrandt|CAM tools|G-code|Bebas/i.test(document.documentElement.outerHTML) && !document.querySelector('img')")
     yield "the licences, the repo and Nest's Onshape document are linked", await browser.js("""(async () => {
-      const own = ['LICENSE', 'SVGnest-LICENSE.txt'].map((f) => new URL(f, document.baseURI).href);
+      const own = ['LICENSE', 'THIRD-PARTY.md'].map((f) => new URL(f, document.baseURI).href);
       const links = [...document.querySelectorAll('a')].map((a) => a.href);
       if (!own.every((f) => links.includes(f))) return false;
       if (!links.includes('https://github.com/ItsJupiter21/nest-pack') ||

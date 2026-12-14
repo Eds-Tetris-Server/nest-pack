@@ -10,10 +10,11 @@ engine's WebAssembly is built in `engine-sparrow/` and committed, inlined, in `s
 To use it in your own tool: [`API.md`](API.md).
 
 The packer is **sparrow** (Jeroen Gardeyn, MIT) on **jagua-rs** (Jeroen Gardeyn, MPL-2.0), run as WebAssembly; see
-"The sparrow engine" below and `THIRD-PARTY.md`. Where WebAssembly can't run (a content security policy without
+"The sparrow engine" below. Every third-party notice (sparrow, SVGnest, Clipper, JSBN, the engine's crates) is in
+`THIRD-PARTY.md`. Where WebAssembly can't run (a content security policy without
 `wasm-unsafe-eval`), it falls back to SVGnest's method (Jack Qiao, MIT): no-fit polygons and a genetic algorithm. `src/vendor/` holds
 SVGnest's `geometryutil.js` and `placementworker.js` and the Clipper library it uses (Angus Johnson, Boost Software
-License; its notice is at the top of `clipper.js`). Each vendored file starts with a short note saying what was changed
+License). Each vendored file starts with a short note saying what was changed
 to load it as an ES module.
 
 ## The FeatureScripts

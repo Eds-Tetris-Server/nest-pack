@@ -8,7 +8,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 rm -rf "$out"
 mkdir -p "$out"
 cd "$root"
-cp LICENSE SVGnest-LICENSE.txt sparrow-LICENSE.txt THIRD-PARTY.md "$out"/
+cp LICENSE THIRD-PARTY.md "$out"/
 cp -r site "$out"/site
 rm "$out"/site/build-artifact.sh
 mkdir -p "$out"/src
