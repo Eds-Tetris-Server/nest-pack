@@ -602,3 +602,24 @@ sparrow's keeps climbing, as a continuous search does.
 Two things were ruled out along the way, both rebuilt and run: the press's step floor at sparrow's own 0.002%
 (sparrow's log refines that far, nest-pack stops at 0.2%) leaves jakobs2 at exactly 80.40%, and `SLACK` at a fifth
 changes none of the fixed-bin cases either. The gap is the missing phase, not a constant.
+
+#### Trying to borrow sparrow's exploration, and why it does not drop in
+
+`sparrow::optimizer::explore::exploration_phase` is public and takes the same `Separator` type nest-pack already
+builds in `press_left`, so it looked like a small change. nest-pack uses plenty of sparrow's parts already
+(`LBFEvaluator`, `search_placement`, `SeparationEvaluator`, `CollisionTracker`) but none of
+`sparrow::optimizer::{exploration_phase, compression_phase, optimize}`: the outer loop is its own, and it is the
+compression half only.
+
+Swapped in (compiles, both with nest-pack's light push config and with sparrow's own `separator_config`), jakobs2
+came out at **65.2%** -- the fill's own figure, unpressed -- from a single layout, with the run going to 240 s against
+a 120 s limit and ending on nest-pack's hard stop.
+
+The reason is structural, and it is the same difference as everywhere else here. `exploration_phase` is built to own
+the whole run: one continuous search over one layout, looping until its terminator kills it. nest-pack's shape is the
+opposite -- many short passes, each filled from scratch, with `press_left` expected to hand back quickly so the next
+pass can start (215 passes in those same 120 seconds). One cannot be dropped into the other.
+
+Adopting it means changing nest-pack's pass loop, not calling a function: a sheet would be improved continuously for
+its share of the budget instead of being re-filled and re-pressed. That is a real piece of design work, with a clear
+prize -- sparrow reaches 83.90% where nest-pack reaches 80.40% on the same machine, budget and seed.
