@@ -363,3 +363,38 @@ Two things follow:
 
 Real jobs are nothing like these: parts are cut with a kerf and a spacing between them, so a sheet always carries a few
 percent of clearance. The cliff is a limit of the method, not of the tool in use.
+
+#### Which of the two limits bites, and what changing them does
+
+The section above says the cliff is "not the engine's 0.01 mm slack". That is half right, and worth stating exactly,
+because there are two separate limits.
+
+**The slack is a hard geometric floor, and it counts at the sheet edges too.** Two 50 mm squares, one above the other
+on a 60 mm wide sheet, need a sheet `2 x 50 + 3 x SLACK = 100.03` tall: at 100.02 they go on separate sheets, at 100.05
+they share one. So a row of n parts needs `n x size + (n + 1) x SLACK`, not `n x size + (n - 1) x SLACK`. Four columns
+of 50 mm on a 200 mm sheet need 200.05, which is why an exactly tiling sheet can never hold its own tiling.
+
+**Lowering the slack does not lift the cliff.** Rebuilt with `SLACK = 0.0001` (a hundredth), the eight squares:
+
+| case | SLACK 0.01 | SLACK 0.0001 |
+|---|---|---|
+| exact 200 x 100 | 2.500 | 2.500 |
+| squares shrunk to 49.99 | 2.500 | **1.250** |
+| sheet 0.05% bigger | 1.250 | 1.250 |
+| sheet 0.1% bigger | 1.250 | 1.250 |
+
+Only the one case where the slack was what overflowed improves. With the slack a hundred times smaller and a tenth of
+a percent of room to spare, the packer still cannot find the two-by-four arrangement, so the ~0.5% the search needs is
+a property of the search, not of the clearance.
+
+**And the slack cannot be lowered anyway.** It is `EXTRA x 2` (`src/packer.js`), where EXTRA is half the distance
+parts are grown by so that positions can be rounded to 0.001 mm without parts touching. At `SLACK = 0.0001` two of the
+99 tests fail: the checker finds parts overlapping once positions are rounded. Lowering it trades a correctness
+guarantee for a gain that shows up only on contrived exact-fit instances.
+
+**The press's step floor is not it either.** `press_left` halves its cut on each failure and stops below 0.002 of the
+width, which looked like the 0.5% cliff. Rebuilt with the floor at 0.0002, every case above is unchanged: the press
+shrinks the strip's *width*, while what fails here is that a second *row* never goes on.
+
+So the next place to look is the fill step, which is what decides how many rows a sheet gets; nothing in the press can
+add one. None of this was left in the code: the engine is as it was, and the suite passes 99 of 99.
