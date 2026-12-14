@@ -47,12 +47,16 @@ export function canWatch() {
  *     older way to say it (workers - 1);
  *   partsInHoles: put small parts in big parts' holes before packing (sparrow engine; SVGnest's packer ignores it):
  *     the holes are filled first and a part with parts in its holes is packed as one. Default false.
+ *   sheetWindow: { sheets, seconds, share, margin }: work in progress, not in API.md yet. After each pass, its last
+ *     `sheets` sheets are searched together for up to `seconds` (at most `share` of the pass's own time, and only for
+ *     passes within `margin` sheets of material of the best), so a part can move to an earlier sheet. Its frames have
+ *     stage "window", "move" or "swap", and `window`: the first sheet of it. Default: off.
  *   createWorker: () => Worker, for hosts whose bundler builds workers itself: a Worker of nest-pack's one worker file
  *     ("nest-pack/worker"). Default: that file, next to this one.
  * Gives { stop(), watch(on), done }: done resolves with the last best ({ layout, sheets, tooBig, tries, stopped, none }) when the
  * packing stops by itself or stop() is called, and rejects when a worker breaks the run.
  */
-export function startNesting(data, { onBest, onProgress, onFrame, watching = true, quietMs, seed, workers, helpers, createWorker, partsInHoles } = {}) {
+export function startNesting(data, { onBest, onProgress, onFrame, watching = true, quietMs, seed, workers, helpers, createWorker, partsInHoles, sheetWindow } = {}) {
   const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
   if (onFrame && !canWatch()) onFrame = undefined;
   const total = workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores - 1));
@@ -101,7 +105,7 @@ export function startNesting(data, { onBest, onProgress, onFrame, watching = tru
     end();
     fail(new Error(event.message || "The packing worker failed"));
   };
-  main.postMessage({ role: "main", data, quietMs, seed, ports, frames: !!onFrame, watch: !!onFrame && !!watching, partsInHoles: !!partsInHoles }, ports);
+  main.postMessage({ role: "main", data, quietMs, seed, ports, frames: !!onFrame, watch: !!onFrame && !!watching, partsInHoles: !!partsInHoles, ...(sheetWindow ? { sheetWindow } : {}) }, ports);
   return {
     done,
     /** Frames (onFrame) on or off from the next pass sent; nothing without onFrame. */

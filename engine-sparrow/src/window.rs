@@ -9,9 +9,10 @@
 //! strip. No code is taken from it.)
 
 use crate::zones::{self, KeepOut};
-use crate::{Part, Placed, SLACK};
+use crate::{Frame, Part, Placed, SLACK, Watch};
 use anyhow::Result;
 use jagua_rs::Instant;
+use std::time::Duration;
 use jagua_rs::entities::PItemKey;
 use jagua_rs::geometry::DTransformation;
 use jagua_rs::probs::spp::entities::{SPInstance, SPPlacement, SPProblem, SPSolution};
@@ -36,9 +37,40 @@ pub struct WindowReport {
     pub seconds: f64,
 }
 
-struct Quiet;
-impl SolutionListener for Quiet {
-    fn report(&mut self, _report: ReportType, _solution: &SPSolution) {}
+/// Frames of the window at work, when the pass is watched: the sheets before it as they were, and the window's parts
+/// on the sheet each lies on. At most one per FRAME_EVERY: the window runs for seconds, not the milliseconds of a sheet.
+struct Seen<'w, 'a, 's> {
+    watch: &'w mut Watch<'a, 's>,
+    base: usize,
+    pitch: f64,
+    /// The window's last sheet (sheets go as they empty).
+    last: usize,
+    stage: &'static str,
+    part: Option<usize>,
+}
+
+const FRAME_EVERY: Duration = Duration::from_millis(100);
+
+impl Seen<'_, '_, '_> {
+    fn show(&mut self, solution: &SPSolution, now: bool) {
+        let w = &mut *self.watch;
+        let Some(sink) = w.sink.as_mut() else { return };
+        if !now && w.last.is_some_and(|t| t.elapsed() < w.every.max(FRAME_EVERY)) {
+            return;
+        }
+        let mut placements: Vec<_> = w.done.iter().filter(|p| p.sheet < self.base).cloned().collect();
+        for (j, p) in assign(crate::placed(solution, w.parts), w.parts, self.pitch) {
+            placements.push(crate::to_layout(&p, &w.parts[p.part], self.base + j, w.inset));
+        }
+        sink(&Frame { sheet: self.base + self.last, stage: self.stage, part: self.part, placements, window: Some(self.base) });
+        w.last = Some(Instant::now());
+    }
+}
+
+impl SolutionListener for Seen<'_, '_, '_> {
+    fn report(&mut self, _report: ReportType, solution: &SPSolution) {
+        self.show(solution, false);
+    }
 }
 
 fn shift(dt: DTransformation, dx: f32) -> DTransformation {
@@ -92,7 +124,8 @@ impl Strip {
 /// together until `tries` steps in a row fail or `deadline`. Gives each part's place and its sheet in the window (0 is
 /// the first), or None when the parts given overlap and can't be moved apart.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTransformation)>], length: f32, separation: f64, tries: usize, iters: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant) -> Result<Option<(Vec<(usize, Placed)>, WindowReport)>> {
+/// Watched (`watch`), frames of it go there, its first sheet being `base`.
+pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTransformation)>], length: f32, separation: f64, tries: usize, iters: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant, watch: &mut Watch, base: usize) -> Result<Option<(Vec<(usize, Placed)>, WindowReport)>> {
     let t0 = Instant::now();
     let k = sheets.len();
     let height = all.base_strip.fixed_height;
@@ -101,6 +134,7 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTr
     let sep = (separation + SLACK) as f32;
     let first = all.items.len();
     let strip = Strip { pitch: length + gap, first, sep };
+    let mut seen = Seen { watch, base, pitch: strip.pitch as f64, last: k - 1, stage: "window", part: None };
     // A wall keeps a grown part where the sheet's own end would: half the separation inside each sheet's strip.
     let pieces: Vec<Vec<[f64; 2]>> = (0..k - 1)
         .map(|i| {
@@ -126,7 +160,7 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTr
         }
     }
     // (a layout given from outside may overlap by a rounding: moved apart first, or left as it is)
-    if !zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut Quiet) {
+    if !zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut seen) {
         return Ok(None);
     }
     let offset = prob.strip().shape_modify_config.offset.unwrap_or(0.0);
@@ -145,6 +179,7 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTr
     while fails < tries && Instant::now() < deadline {
         prob.restore(&cur.0);
         n = cur.1;
+        seen.last = n - 1;
         let last = strip.start(n - 1);
         let end = prob.strip_width();
         if stalled >= 2 && n > 1 {
@@ -154,6 +189,8 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTr
             let these = strip.in_sheet(&prob, n - 1);
             let pk = these[(rng.next_u64() % these.len() as u64) as usize];
             let swap = rng.next_u64() % 2 == 0;
+            seen.stage = if swap { "swap" } else { "move" };
+            seen.part = Some(prob.layout().placed_items()[pk].item().external_id() as usize);
             let moved = if swap {
                 let area = |pk: PItemKey| prob.layout().placed_items()[pk].item().shape_cd().area();
                 let a = area(pk);
@@ -182,7 +219,7 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTr
                     None => false,
                 }
             };
-            if moved && zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut Quiet) {
+            if moved && zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut seen) {
                 if swap { swapped += 1 } else { relocated += 1 }
                 if strip.in_sheet(&prob, n - 1).is_empty() {
                     strip.shorten(&mut prob, last - gap)?;
@@ -219,7 +256,8 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTr
                 prob.place_item(SPPlacement { item_idx, d_transf: shift(dt, -cut) });
             }
             steps += 1;
-            let clear = zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut Quiet);
+            (seen.stage, seen.part) = ("window", None);
+            let clear = zones::separate(&mut prob, first, iters, rng, &crate::until(deadline), &mut seen);
             if clear {
                 if gone {
                     n -= 1;
@@ -244,6 +282,9 @@ pub(crate) fn search(all: &SPInstance, parts: &[Part], sheets: &[Vec<(usize, DTr
     }
     prob.restore(&best.0);
     n = best.1;
+    // (the layout it ends with, shown whatever the time)
+    (seen.last, seen.stage, seen.part) = (n - 1, "window", None);
+    seen.show(&prob.save(), true);
     let after = (prob.strip_width() - strip.start(n - 1)) as f64;
     let out = jagua_rs::probs::spp::io::export(&prob.save(), *sparrow::EPOCH);
     let placed: Vec<Placed> = out

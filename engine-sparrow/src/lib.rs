@@ -198,12 +198,16 @@ pub struct Answer {
 /// overlapping while sparrow's separator moves them apart. `stage`: "place" (copies put where they fit), "push" (a copy
 /// pushed in, the others moved aside), "gave up" (the push failed: that copy waits for a later sheet), "press" (the last
 /// sheet pressed towards x = 0). `part`: the part being pushed in or given up on.
+/// The last sheets searched together (window.rs): `window` is the first sheet of it and `sheet` the last; `stage` is
+/// "window" (pressed), "move" (`part` put down on an earlier sheet) or "swap" (`part` swapped with one there).
 #[derive(Serialize, Clone, Debug)]
 pub struct Frame {
     pub sheet: usize,
     pub stage: &'static str,
     pub part: Option<usize>,
     pub placements: Vec<Placement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<usize>,
 }
 
 /// Where frames go while a pass is watched: nowhere when `sink` is None (no cost then).
@@ -228,7 +232,7 @@ impl Watch<'_, '_> {
         let Some(sink) = self.sink.as_mut() else { return };
         let mut placements = self.done.clone();
         placements.extend(placed(sol, self.parts).iter().map(|p| to_layout(p, &self.parts[p.part], self.sheet, self.inset)));
-        sink(&Frame { sheet: self.sheet, stage, part, placements });
+        sink(&Frame { sheet: self.sheet, stage, part, placements, window: None });
         self.last = Some(Instant::now());
     }
 }
@@ -638,7 +642,7 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
             seconds = seconds.min(req.window_share * start.elapsed().as_secs_f64());
         }
         let until = deadline.min(Instant::now() + Duration::from_secs_f64(seconds));
-        if let Some((found, report)) = window::search(&all, &req.parts, &sheets, length as f32, req.distance, req.window_tries, req.window_iters, &mut rng, until)? {
+        if let Some((found, report)) = window::search(&all, &req.parts, &sheets, length as f32, req.distance, req.window_tries, req.window_iters, &mut rng, until, &mut watch, base)? {
             placements.retain(|p: &Placement| p.sheet < base);
             for (j, p) in &found {
                 placements.push(to_layout(p, &req.parts[p.part], base + j, inset));
@@ -685,7 +689,8 @@ fn improve(req: &Request, start: &[Placement]) -> Result<Answer> {
         let d_transf = jagua_rs::io::import::ext_to_int_transformation(&ext, &all.item(item_idx).shape_orig().pre_transform);
         window_sheets[p.sheet - base].push((item_idx, d_transf));
     }
-    let Some((found, report)) = window::search(&all, &req.parts, &window_sheets, length as f32, req.distance, req.window_tries, req.window_iters, &mut rng, deadline)? else {
+    let mut unwatched = Watch { sink: None, parts: &req.parts, every: Duration::ZERO, last: None, done: Vec::new(), sheet: 0, inset };
+    let Some((found, report)) = window::search(&all, &req.parts, &window_sheets, length as f32, req.distance, req.window_tries, req.window_iters, &mut rng, deadline, &mut unwatched, base)? else {
         return Ok(unchanged(None));
     };
     let mut placements: Vec<Placement> = start.iter().filter(|p| p.sheet < base).cloned().collect();

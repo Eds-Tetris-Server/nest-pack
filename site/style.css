@@ -94,6 +94,9 @@ footer { padding-top: 1.6rem !important; padding-bottom: 2rem !important; font-s
 .nestview { margin: 0 0 1rem; }
 .nestview svg { display: block; width: 100%; height: auto; max-height: 75vh; }
 .nestview svg + svg { margin-top: 1.5rem; }
+/* the window: its sheets side by side, smaller */
+.nestview.window { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .8rem; }
+.nestview.window svg + svg { margin-top: 0; }
 .nestview .sheet { fill: var(--card); stroke: var(--soft); stroke-width: 1.5; }
 .nestview .zone { fill: var(--soft); fill-opacity: 0.25; stroke: var(--soft); stroke-width: 1; }
 .nestview .margin { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 8 6; }
