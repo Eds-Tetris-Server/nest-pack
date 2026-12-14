@@ -509,3 +509,34 @@ Two practical consequences:
 - For an ESICUP bin-packing conversion, bins want stating 0.1% larger (1001 x 1001 for a 1000 x 1000 bin), not a few
   hundredths. That cannot change the integer optimum -- 0.1% of extra area is nowhere near enough for N-1 bins to hold
   a perfect N-bin tiling -- so the published optimum stays the right target, with the enlargement documented.
+
+#### How far the slack can actually shrink, and why
+
+Shrinking the outlines instead of growing them -- the inverse of how spacing is applied -- would let parts meet
+exactly, and the checker already allows that: `TOUCH = 0.0015` in `src/check.js` means parts at a distance of 0 may
+touch, and only count as overlapping from twice that deep. So the checker is not what stops it.
+
+Rebuilding the engine at several values of SLACK, `npm test` each time:
+
+| SLACK | |
+|---|---|
+| 0.01 (as shipped) | 99 of 99 |
+| 0.005 | 1 fails: `"L" copy 1 overlaps "L" copy 0` (parts in holes) |
+| 0.002 | the same failure |
+| 0.0001 | the same, plus "the last sheet got no longer" |
+
+(The note further up says two tests fail when it is lowered; that holds at 0.0001, while at 0.002 and 0.005 it is the
+one overlap.) Halving the slack already produces a real overlap, so **between parts the 0.01 is load-bearing**. The
+reason is not the rounding to 0.001 mm: jagua's geometry is `f32`, so at metre scale the separator converges only to
+within about 0.0001 to 0.001, and the slack absorbs that before anything is rounded. Shrinking the outlines does not
+remove that error, it only stops compensating for it.
+
+**At the sheet edge the argument does not apply.** The failure above is one part against another inside a hole, two
+independently converged positions meeting. A part against the sheet boundary is one position against a fixed line,
+with no NFP between two moving shapes, so its allowance can be far smaller than the inter-part one. The code does not
+make that distinction today: EXTRA is used for both.
+
+So the workable version is to leave the parts alone and shrink the allowance at the container edge only. That fixes a
+part exactly the size of the sheet giving no layout, makes a margin of m mean m, and leaves the constant that holds
+the part-in-hole case together where it is. It does not fix exact division of a sheet between several parts, which
+needs the inter-part 0.01.
