@@ -9,7 +9,7 @@ Two JSON texts between a CAD feature and a layout tool:
 This file is all you need to write either side. "Must" is a rule the other side relies on.
 [`nest-pack`](README.md) is a layout tool; [Nest and Sheet layout](featurescript/README.md) are Onshape features.
 
-- [Conventions](#conventions) · [The export](#the-export) · [Loops](#loops) · [No-go zones](#no-go-zones-and-the-sheet-limit-nest-layout-4)
+- [Conventions](#conventions) · [The export](#the-export) · [Loops](#loops) · [No-go zones, sheet limit, parts in holes](#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4)
 - [The layout](#the-layout) · [Placing a part](#placing-a-part) · [What a layout must keep to](#what-a-layout-must-keep-to)
 - [Writing a layout tool](#writing-a-layout-tool) · [Writing a feature](#writing-a-feature) · [A whole example](#a-whole-example)
 
@@ -32,12 +32,11 @@ This file is all you need to write either side. "Must" is a rule the other side 
 
 | Field | | |
 | --- | --- | --- |
-| `format` | required | `"nest-layout 4"`. Older features write `"nest-layout 3"`, which has no [`keepOut` or `maxSheets`](#no-go-zones-and-the-sheet-limit-nest-layout-4). |
+| `format` | required | `"nest-layout 4"`. Older features write `"nest-layout 3"`, which has no [`keepOut`, `maxSheets` or `partsInHoles`](#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4). |
 | `units` | required | `"mm"`, always. |
 | `settings.sheet` | required | `{ "width", "height", "margin" }`. Every sheet is this size. Width and height over 0, margin 0 or more and less than half of each. |
 | `settings.distance` | required | The smallest gap between two parts, 0 or more. |
 | `settings.grain` | optional | `"width"` or `"height"`: which way the sheet's grain runs. For information: each part's `angles` already allow for it. |
-| `settings.partsInHoles` | optional | `true`: put small parts in the holes of big ones. `false` or left out: don't try. A tool that can't fill holes ignores it. In `nest-layout` 3 and 4. |
 | `parts` | required | At least one part. |
 
 Each part:
@@ -58,8 +57,8 @@ The export holds the shapes **as they are**: no spacing added, no curves turned 
 flattening curves are the layout tool's job.
 
 **Reading versions:** refuse a `format` you don't know, and say which ones you read. Never read a newer one as an older
-one: you would miss rules, such as no-go zones. A `nest-layout 3` with `keepOut` or `maxSheets` in it, even empty, is a mistake: refuse it.
-Apart from those two settings, 3 and 4 are read the same way.
+one: you would miss rules, such as no-go zones. A `nest-layout 3` with `keepOut`, `maxSheets` or `partsInHoles` in it, even empty, is a
+mistake: refuse it. Apart from those three settings, 3 and 4 are read the same way.
 
 **Limits.** nest-pack reads at most 1000 copies in one export, all parts together, splines of degree 1 to 25, and zones on sheets 0 to 999. Other
 tools may differ, but a feature does well to stay within these and to say so when a job is bigger.
@@ -142,9 +141,9 @@ function splinePoint({ degree: p, knots, points, weights }, u) {
 }
 ```
 
-## No-go zones and the sheet limit (`nest-layout 4`)
+## No-go zones, the sheet limit and parts in holes (`nest-layout 4`)
 
-Two optional settings, new in `nest-layout 4`.
+Three optional settings, new in `nest-layout 4`.
 
 **`settings.keepOut`**: a list of places where no part may lie: an area already used, a clamp, or everything outside a sheet
 that isn't a rectangle.
@@ -169,6 +168,10 @@ For example, on 1000 × 600 mm sheets:
 
 **`settings.maxSheets`**: how many sheets there are, a whole number from 1. Copies that don't fit on them are left out of the layout;
 which ones is up to the layout tool.
+
+**`settings.partsInHoles`**: `true` or `false`. `true` asks the layout tool to put small parts in the holes of big ones; `false`,
+or left out, asks it not to try. A layout with parts in holes is right either way ([the rules](#what-a-layout-must-keep-to)),
+so a tool that can't fill holes may ignore it.
 
 ## The layout
 

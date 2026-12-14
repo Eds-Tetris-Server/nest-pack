@@ -200,7 +200,11 @@ function start() {
   $("nestproblem").hidden = true;
   const text = $("nestin").value.trim();
   let parsed = parseExport(text);
-  if (!parsed.error) parsed = parseExport({ ...parsed.data, settings: { ...parsed.data.settings, partsInHoles: $("nestholes").checked } });
+  // (the box's answer goes in the export as its settings.partsInHoles; a "nest-layout 3" export, which can't carry it,
+  // is read as 4, which differs from 3 only by the settings it adds)
+  if (!parsed.error) {
+    parsed = parseExport({ ...parsed.data, format: "nest-layout 4", settings: { ...parsed.data.settings, partsInHoles: $("nestholes").checked } });
+  }
   if (parsed.error && cutOff(text)) parsed.error = cutOffMessage(text);
   if (!parsed.error && !canWatch() && (parsed.data.settings.keepOut?.length || parsed.data.settings.maxSheets)) {
     parsed.error = "No-go zones and a limit on the sheets need WebAssembly, which is off in this browser.";

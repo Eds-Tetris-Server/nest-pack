@@ -299,7 +299,7 @@ test("sparrow with fillHoles: never places fewer parts, or uses more sheets, tha
 
 // Whether parts go in holes is the export's: settings.partsInHoles. A frame that fills its sheet and a part that fits
 // only in its hole: one sheet when the export asks for parts in holes, two when it doesn't or says nothing.
-test("settings.partsInHoles: the export says whether parts go in holes; anything but true or false is refused", async () => {
+test("settings.partsInHoles (nest-layout 4): the export says whether parts go in holes; anything but true or false is refused", async () => {
   const { pack, parseExport } = await import("../src/index.js");
   const rect = (w, h) => [0, 0, 0, w, 0, 0, w, h, 0, 0, h, 0];
   const job = (partsInHoles) => ({ format: "nest-layout 4", units: "mm",
@@ -313,4 +313,7 @@ test("settings.partsInHoles: the export says whether parts go in holes; anything
     assert.deepEqual(checkLayout(data, result.best.layout).problems, []);
   }
   assert.match(parseExport(job("yes")).error, /Parts in holes/);
+  // only in nest-layout 4: a nest-layout 3 export with it is refused, as with no-go zones and a sheet limit
+  assert.match(parseExport({ ...job(true), format: "nest-layout 3" }).error, /nest-layout 4/);
+  assert.equal(parseExport({ ...job(undefined), format: "nest-layout 3" }).error, undefined);
 });

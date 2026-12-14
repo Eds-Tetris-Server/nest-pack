@@ -216,7 +216,7 @@ Give `onFrame` to show the packing as it happens. One worker does the watched pa
 | `push` | A part is pushed in and the others move aside. |
 | `gave up` | That didn't work; the part waits for a later sheet. |
 | `press` | The last sheet is pressed together. |
-| `fill`, `full` | With [`settings.partsInHoles`](FORMAT.md#the-export): `part` went into a hole, or no more fit. Also has `host`, `copy` and `inside`: whose hole, which copy, and how many are in it. |
+| `fill`, `full` | With [`settings.partsInHoles`](FORMAT.md#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4): `part` went into a hole, or no more fit. Also has `host`, `copy` and `inside`: whose hole, which copy, and how many are in it. |
 
 - **`frameSvg(data, frame)`** → text: the sheet being filled, drawn as [`svg`](#svg) does. Parts that overlap also get the class `hot`, and a `clash`
   path, red unless you style it, lies over where they do.
