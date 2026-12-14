@@ -185,7 +185,7 @@ export interface NestOptions {
     quietMs?: number;
     /** Same seed + data + nest-pack version: the same run. */
     seed?: number | string;
-    /** Workers in all (default: the cores but one, at least 2). Hosts that share the page should use fewer. */
+    /** Workers in all (default: the cores but one, at most 16, at least 2). Hosts that share the page should use fewer. */
     workers?: number;
     /** @deprecated Use workers (this plus 1). */
     helpers?: number;

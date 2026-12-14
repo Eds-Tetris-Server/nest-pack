@@ -38,7 +38,7 @@ test("the engine's tasks run through the host's runner", async () => {
   assert.ok(posted.some((m) => m.type === "best"));
 });
 
-test("workers in all: the cores but one by default, at least 2; as many as asked for", () => {
+test("workers in all: the cores but one by default, at most 16, at least 2; as many as asked for", () => {
   const count = (cores, options) => {
     const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
     Object.defineProperty(globalThis, "navigator", { value: { hardwareConcurrency: cores }, configurable: true });
@@ -51,7 +51,9 @@ test("workers in all: the cores but one by default, at least 2; as many as asked
     }
     return made;
   };
-  assert.equal(count(32), 31);
+  assert.equal(count(32), 16);
+  assert.equal(count(17), 16);
+  assert.equal(count(12), 11);
   assert.equal(count(4), 3);
   assert.equal(count(2), 2);
   assert.equal(count(1), 2);
