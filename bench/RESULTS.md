@@ -438,3 +438,33 @@ four-by-two grid. A two-by-two grid is found with no room to spare at all. So th
 small tight arrangements are found exactly, and large tight grids are what the search misses. That also softens the
 verdict on terashima2, whose instances have 15 to 60 pieces: they will be hard for the second reason, not the first,
 and an eroded variant would be testing the search rather than the clearance.
+
+#### Where this does reach real parts: blanks sized to the stock
+
+Spacing is applied by growing each part by half the distance (`grow(points, half + EXTRA)` in `src/packer.js`), and
+the usable area is grown by `half` to match, so **spacing costs nothing at the sheet edge**. EXTRA (0.005 mm) was not
+given the same treatment, and that is what shows up here. On a 1000 x 1000 sheet with spacing 0 (sparrow engine,
+10 s a run):
+
+| | result | should be |
+|---|---|---|
+| one part exactly 1000 tall | **no layout at all** | fits |
+| one part 999.995 tall | **no layout at all** | fits |
+| one part 999.99 tall | fits | fits |
+| two 500 x 999.99 halves | **2 sheets**, 66.7% | 1 sheet |
+| four 500 x 500 quarters | **4 sheets**, 28.6% | 1 sheet |
+| four 499 x 499 | 1 sheet, 99.8% | correct |
+| two halves, sheet widened to 1000.05 | 1 sheet, 100% | correct |
+
+Parts sized to divide the stock exactly each end up on their own sheet: the job needs about 0.05 mm more than the
+arithmetic leaves. Setting spacing to 0 does not avoid it, since the 0.01 between parts and the 0.005 at each edge are
+added on top of whatever spacing is asked for; a part drawn 498.5 wide for a 1000 sheet with 3 mm spacing fails the
+same way.
+
+Irregular plates never divide a sheet exactly, so this does not reach the plate jobs benchmarked above. It reaches
+rectangular blanks cut to the stock size, which is ordinary sheet work.
+
+The natural fix is to absorb EXTRA into the sheet rather than the parts, as spacing already is: a sheet treated as
+0.05 mm larger inside the packer is meaningless against real stock tolerances and would make every exact-fit case
+work. Not done here: it is a change to how layouts come out, and wants deciding rather than slipping into a bench
+branch.
