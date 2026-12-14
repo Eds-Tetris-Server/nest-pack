@@ -423,9 +423,17 @@ async function packAll(data, options = {}) {
       track(run("solve", payload));
     }
     queue[queue.length - 1].stepped = !!step;
+    queue[queue.length - 1].pass = pass;
   };
   // (a part with no grain may fit only on the slant, as a plate drawn at an angle in its Part Studio: a pass that
-  // places nothing says nothing fits only when it tried the 45° steps too, or no part could take them)
+  // places nothing says nothing fits only when it tried the 45° steps too, or no part could take them.
+  // Two things it may never do, because the packer is STOCHASTIC: a pass placing nothing is not proof that nothing fits.
+  // It may not say it once a layout exists -- it used to return best: null and name the parts too big even after a
+  // pass had placed them all, throwing a good layout away. And pass 0 may not say it at all: that one is the throwaway
+  // probe (effort 0, 20 iters, no compression) and it fails on a part that merely fits TIGHTLY, measured at about
+  // 1.5 % of the sheet per side whatever the part's size. Both bit jobs whose parts all carry `angles` -- what Nest
+  // and Sheet layout write, and every grained part -- since those take this branch on the first failing pass. A job
+  // that really cannot be packed still stops within a pass or two, since nothing is ever placed on it.)
   const turnable = data.parts.some((p) => !p.angles);
   // Passes are taken in order, but a new one is sent as soon as any helper is free (not only when the oldest is in),
   // so one slow pass doesn't leave the others idle. Many answers may wait behind it: a late pass can take 40 s where
@@ -457,14 +465,14 @@ async function packAll(data, options = {}) {
       wake = null;
       continue;
     }
-    const { answer, stepped, improve: improved } = queue.shift();
+    const { answer, stepped, pass: passNo, improve: improved } = queue.shift();
     if (improved) improving = false;
     tries++;
     if (answer.cut) {
       cut++; // it stopped where it could no longer beat the best: nothing to offer
     } else if (!answer.placements.length) {
       // no part fits on a sheet at any angle it may take: as SVGnest's packer says it
-      if (stepped || !turnable) return { best: null, tries, tooBig: [...new Set(answer.unplaced.map((i) => data.parts[i].id))], none: true };
+      if (!best && (stepped || (!turnable && (passNo ?? 1) > 0))) return { best: null, tries, tooBig: [...new Set(answer.unplaced.map((i) => data.parts[i].id))], none: true };
     }
     const layout = toLayout(data, answer);
     // Scored from where the copies go (quick), and checked in full only when it would be the best: most answers aren't,

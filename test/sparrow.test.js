@@ -135,3 +135,37 @@ test("sparrow: the last sheets searched together (window) give a good layout, ne
   }
   assert.ok(windowed > 0, "the window shortened something");
 });
+
+// A part that fits TIGHTLY used to be called too big, when every part carried its own angles: pass 0 is the throwaway
+// probe (effort 0, 20 iters, no compression) and the packer is stochastic, so it places nothing on a tight fit --
+// and a pass that placed nothing used to end the whole run as long as no part could take the 45 degree steps. Jobs
+// from Nest and Sheet layout all carry angles, so this was reachable from the app, not only in theory.
+test("sparrow: a tight fit is not called too big, and an impossible one still stops at once", async () => {
+  // a 20 mm square into a 22 mm pocket in a zone: 1 mm clear on every side, and the only way in is straight down
+  const pocket = (w, h) => ({
+    format: "nest-layout 4", units: "mm",
+    settings: { sheet: { width: 100, height: 100, margin: 0 }, distance: 0,
+      keepOut: [{ outline: [0, 0, 0, 100, 0, 0, 100, 100, 0, 0, 100, 0], holes: [[39, 39, 0, 61, 39, 0, 61, 61, 0, 39, 61, 0]] }] },
+    parts: [{ id: "sq", copies: 1, w, h, up: "fixed", check: "sq", angles: [0, 90, 180, 270],
+      outline: [0, 0, 0, w, 0, 0, w, h, 0, 0, h, 0] }],
+  });
+
+  const data = parsed(pocket(20, 20));
+  for (const seed of [1, 2, 3]) {
+    const result = await sparrow.pack(data, { maxTries: 8, seed });
+    assert.ok(result.best, `seed ${seed}: a layout, not "too big"`);
+    assert.ok(!result.none, `seed ${seed}: the run did not give up`);
+    assert.equal(result.best.layout.placements.length, 1, `seed ${seed}: the square is placed`);
+    assert.deepEqual(result.tooBig, [], `seed ${seed}: nothing reported too big`);
+    const check = checkLayout(data, result.best.layout);
+    assert.deepEqual(check.problems, [], `seed ${seed}`);
+    assert.deepEqual(check.missing, [], `seed ${seed}`);
+  }
+
+  // but a part that truly cannot fit the pocket is still given up on, and quickly: one pass more than before, not a run
+  const tooBig = await sparrow.pack(parsed(pocket(60, 60)), { maxTries: 40, seed: 1 });
+  assert.equal(tooBig.best, null, "no layout for a part that cannot fit");
+  assert.ok(tooBig.none, "it says so");
+  assert.deepEqual(tooBig.tooBig, ["sq"], "and names the part");
+  assert.ok(tooBig.tries <= 4, `it stops at once (${tooBig.tries} passes)`);
+});
