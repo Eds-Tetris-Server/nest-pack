@@ -630,7 +630,11 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
         (Some(margin), Some(b), Some(last)) => material(sheet, last.strip + inset) <= material(b.sheets, b.right) + margin,
         _ => true,
     };
-    if !cut && close && kept.len() >= 2 && !kept.iter().any(|k| k.2) && kept.windows(2).all(|w| w[1].0 == w[0].0 + 1) {
+    // (a sheet with no-go zones isn't searched: the window is the sheets after the last one with them)
+    if let Some(i) = kept.iter().rposition(|k| k.2) {
+        kept.drain(..=i);
+    }
+    if !cut && close && kept.len() >= 2 && kept.windows(2).all(|w| w[1].0 == w[0].0 + 1) {
         let base = kept[0].0;
         let first = all.items.len();
         let sheets: Vec<Vec<(usize, DTransformation)>> = kept
