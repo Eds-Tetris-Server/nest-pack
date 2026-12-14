@@ -66,7 +66,7 @@ self.onmessage = (event) => {
     ports = m.ports || [];
     ports.forEach(listen);
     watching = !!m.watch;
-    runMain({ engine, data: m.data, quietMs: m.quietMs, seed: m.seed, run, helpers: ports.length, frames: !!m.frames, watching: () => watching, post: (message) => postMessage(message) })
+    runMain({ engine, data: m.data, quietMs: m.quietMs, seed: m.seed, run, helpers: ports.length, frames: !!m.frames, watching: () => watching, sheetWindow: m.sheetWindow, post: (message) => postMessage(message) })
       .catch((error) => setTimeout(() => { throw error; }));     // to the host's onerror
   }
 };

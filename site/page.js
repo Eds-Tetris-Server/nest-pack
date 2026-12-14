@@ -75,10 +75,16 @@ let livePlaying = false;
 let liveOn = false;
 let playingPass = -1;
 /** ms each kind of step stays on screen. */
-const STEP_MS = { place: 45, push: 170, press: 60, "gave up": 1200, fill: 70, full: 250 };
+const STEP_MS = { place: 45, push: 170, press: 60, "gave up": 1200, fill: 70, full: 250, window: 100, move: 400, swap: 400 };
+
+// The last sheets searched together after each try (work in progress): on only where the page asks for it,
+// <html data-window>, as the artifact build does. The settings the bench found best: every sheet, 30 s at most.
+const SHEET_WINDOW = document.documentElement.hasAttribute("data-window")
+  ? { sheets: 1000, seconds: 30, share: 1, margin: 0.1 } : null;
 
 function drawLive(frame) {
   $("nestliveview").innerHTML = frameSvg(data, frame);
+  $("nestliveview").classList.toggle("window", frame.window != null && frame.sheet > frame.window);
   // (one short line of about the same length whatever happens, so the page doesn't jump: the part's name and the
   // overlaps are in the picture)
   const line = $("nestlivestate");
@@ -86,6 +92,14 @@ function drawLive(frame) {
   line.classList.toggle("stuck", frame.stage === "gave up");
   if (frame.stage === "fill" || frame.stage === "full") {
     line.textContent = `Filling holes · ${frame.host} · ${frame.inside} in` + (frame.stage === "full" ? ` · no room left for ${frame.part}` : "");
+    return;
+  }
+  if (frame.window != null) {
+    const sheets = frame.sheet > frame.window ? `sheets ${frame.window + 1}–${frame.sheet + 1} together` : `sheet ${frame.sheet + 1}`;
+    line.textContent = `Try ${frame.pass + 1} · ${sheets} · ` + (
+      frame.stage === "move" ? `moving ${frame.part} to an earlier sheet` :
+      frame.stage === "swap" ? `swapping ${frame.part} with a part on an earlier sheet` :
+      "pressing the last sheet to the left");
     return;
   }
   line.textContent = `Try ${frame.pass + 1} · sheet ${frame.sheet + 1} · ` + (
@@ -245,6 +259,7 @@ function start() {
   // The seed is the text as pasted, spaces and all: the same text runs the same tries, and a space anywhere runs others.
   const run = startNesting(data, {
     seed: $("nestin").value,
+    ...(SHEET_WINDOW ? { sheetWindow: SHEET_WINDOW } : {}),
     onBest: (b) => { best = b; tries = b.tries; showBest(); showState(); },
     onProgress: (p) => { tries = p.tries; },
     ...(can ? { onFrame, watching: $("nestlive").open } : {}),

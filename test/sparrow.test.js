@@ -136,6 +136,20 @@ test("sparrow: the last sheets searched together (window) give a good layout, ne
   assert.ok(windowed > 0, "the window shortened something");
 });
 
+test("sparrow: a watched window sends frames of its sheets, every copy in each, ending on what it found", async () => {
+  const data = parsed(exportOf([lPart({ copies: 9 }), rationalDisc({ copies: 8 }), cornerPart({ copies: 2 })],
+    { sheet: { width: 260, height: 160, margin: 5 }, distance: 3 }));
+  const total = data.parts.reduce((n, p) => n + p.copies, 0);
+  const frames = [];
+  await sparrow.pack(data, { maxTries: 2, seed: 1, window: 1000, windowSeconds: 1, onFrame: (f) => { if (f.window != null) frames.push(f); } });
+  assert.ok(frames.length > 0, "frames of the window");
+  for (const f of frames) {
+    assert.ok(["window", "move", "swap"].includes(f.stage), f.stage);
+    assert.ok(f.sheet >= f.window, "its last sheet is not before its first");
+    assert.equal(f.layout.placements.length, total, "every copy in the frame");
+  }
+});
+
 // A part that fits TIGHTLY used to be called too big, when every part carried its own angles: pass 0 is the throwaway
 // probe (effort 0, 20 iters, no compression) and the packer is stochastic, so it places nothing on a tight fit --
 // and a pass that placed nothing used to end the whole run as long as no part could take the 45 degree steps. Jobs

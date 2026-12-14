@@ -1,4 +1,5 @@
-// Draws a frame of startNesting's onFrame (watching it work): the sheet being filled, and in red where parts clash.
+// Draws a frame of startNesting's onFrame (watching it work): the sheet being filled (or the sheets of the window searched
+// together), and in red where parts clash.
 
 import { ClipperLib } from "./vendor/clipper.js";
 import { box, gap, place } from "./check.js";
@@ -45,10 +46,10 @@ function clash(a, b, d) {
  * A frame's copies on its sheet, placed, each with mark "hot" when it overlaps another or a no-go zone (or is too close to it); and
  * where they clash (`items.clash`, polygons).
  */
-function framePlaced(data, frame) {
+function framePlaced(data, frame, sheet = frame.sheet) {
   const d = data.settings.distance;
   const byId = new Map(data.parts.map((p) => [p.id, p]));
-  const items = frame.layout.placements.filter((p) => p.sheet === frame.sheet).map((pl) => {
+  const items = frame.layout.placements.filter((p) => p.sheet === sheet).map((pl) => {
     const part = byId.get(pl.id);
     const loops = partLoops(part, "coarse");
     const flip = !!pl.flip;
@@ -61,7 +62,7 @@ function framePlaced(data, frame) {
   // (the fill only puts parts where they are clear: and its contents lie inside their host's outline)
   const clashes = [];
   if (frame.stage === "fill" || frame.stage === "full") { items.clash = clashes; return items; }
-  const zones = zonesAt(data, frame.sheet);
+  const zones = zonesAt(data, sheet);
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i].box, b = items[j].box;
@@ -87,11 +88,17 @@ function framePlaced(data, frame) {
  * no-go zone (or are too close to it), and a path of class "clash" over where they do.
  */
 export function frameSvg(data, frame) {
-  const items = framePlaced(data, frame);
-  // (svg's frame: y up, the sheet TITLE mm below its name)
-  const H = data.settings.sheet.height;
-  const ring = (r) => "M" + r.map((q) => `${+q.x.toFixed(1)} ${+(TITLE + H - q.y).toFixed(1)}`).join("L") + "Z";
-  // (filled here too, for a page without a style for it)
-  const marks = items.clash.length ? `<path class="clash" fill="red" fill-rule="nonzero" d="${items.clash.map(ring).join("")}"/>` : "";
-  return svg(data, items, 1, frame.sheet).replace(">Sheet 1<", `>Sheet ${frame.sheet + 1}<`).replace(/<\/svg>$/, `${marks}</svg>`);
+  // (the window: each of its sheets, the first to the last)
+  const first = frame.window ?? frame.sheet;
+  let out = "";
+  for (let sheet = first; sheet <= frame.sheet; sheet++) {
+    const items = framePlaced(data, frame, sheet);
+    // (svg's frame: y up, the sheet TITLE mm below its name)
+    const H = data.settings.sheet.height;
+    const ring = (r) => "M" + r.map((q) => `${+q.x.toFixed(1)} ${+(TITLE + H - q.y).toFixed(1)}`).join("L") + "Z";
+    // (filled here too, for a page without a style for it)
+    const marks = items.clash.length ? `<path class="clash" fill="red" fill-rule="nonzero" d="${items.clash.map(ring).join("")}"/>` : "";
+    out += svg(data, items, 1, sheet).replace(">Sheet 1<", `>Sheet ${sheet + 1}<`).replace(/<\/svg>$/, `${marks}</svg>`);
+  }
+  return out;
 }

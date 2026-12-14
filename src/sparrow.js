@@ -403,7 +403,7 @@ async function packAll(data, options = {}) {
   let watched = false;           // a watched pass is out
   const frames = (pass) => (f) => onFrame({
     pass, sheet: f.sheet, stage: f.stage, part: f.part === null ? null : data.parts[f.part].id,
-    layout: toLayout(data, { placements: f.placements }),
+    layout: toLayout(data, { placements: f.placements }), ...(f.window != null ? { window: f.window } : {}),
   });
   const send = () => {
     const pass = next++;

@@ -105,6 +105,7 @@ Starts packing in workers and returns at once. All options are optional:
 | `seed` | from the parts and settings | A number or text. The same seed, parts and version try the same things in the same order; only when it stops depends on time. Give another seed for another run. |
 | `createWorker()` | nest-pack's own file | Gives a new Worker of `nest-pack/worker` ([bundlers](#installing)). Called once per worker. |
 | `onFrame`, `watching` | | [Watching it work](#watching-it-work). |
+| `sheetWindow` | off | **Work in progress, not stable.** `{ sheets, seconds, share, margin }`: after each try, its last `sheets` sheets are searched together for up to `seconds`, so a part can move to an earlier sheet. `share`: at most this share of the try's own time; `margin`: only for tries within this many sheets of material of the best. |
 
 `helpers` (`workers` − 1) is deprecated: it still works, but use `workers`.
 
@@ -217,8 +218,9 @@ Give `onFrame` to show the packing as it happens. One worker does the watched pa
 | `gave up` | That didn't work; the part waits for a later sheet. |
 | `press` | The last sheet is pressed together. |
 | `fill`, `full` | With [`settings.partsInHoles`](FORMAT.md#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4): `part` went into a hole, or no more fit. Also has `host`, `copy` and `inside`: whose hole, which copy, and how many are in it. |
+| `window`, `move`, `swap` | With `sheetWindow`: the last sheets are pressed together, `part` is moved to an earlier sheet, or swapped with one there. Also has `window`: the first sheet of it (`sheet` is its last). |
 
-- **`frameSvg(data, frame)`** → text: the sheet being filled, drawn as [`svg`](#svg) does. Parts that overlap also get the class `hot`, and a `clash`
+- **`frameSvg(data, frame)`** → text: the sheet being filled (with `window`, each of its sheets), drawn as [`svg`](#svg) does. Parts that overlap also get the class `hot`, and a `clash`
   path, red unless you style it, lies over where they do.
 - **A frame's `layout` is only for showing.** Parts overlap in it.
 - Frames come faster than you can draw: keep the latest and draw it in `requestAnimationFrame`.

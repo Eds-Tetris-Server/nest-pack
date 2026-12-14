@@ -3,12 +3,14 @@
 import { checkLayout, passedCheck } from "./check.js";
 
 /** Runs one packing: post({ type: "best" | "progress" | "done", ... }) for the host. */
-export async function runMain({ engine, data, quietMs, seed, run, helpers, post, frames, watching }) {
+export async function runMain({ engine, data, quietMs, seed, run, helpers, post, frames, watching, sheetWindow }) {
   let rejected = 0;
   const result = await engine.pack(data, {
     quietMs,
     seed,
     run,
+    // (the last sheets searched together: work in progress, see startNesting)
+    ...(sheetWindow ? { window: sheetWindow.sheets, windowSeconds: sheetWindow.seconds, windowShare: sheetWindow.share, windowMargin: sheetWindow.margin } : {}),
     helpers,
     onBest: (best) => {
       // (an engine checks its bests itself: a layout object checkLayout already passed isn't checked again)

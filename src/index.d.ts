@@ -162,9 +162,11 @@ export const API_VERSION: 2;
 export interface Frame {
     pass: number;
     sheet: number;
-    stage: "place" | "push" | "gave up" | "press" | "fill" | "full";
+    stage: "place" | "push" | "gave up" | "press" | "fill" | "full" | "window" | "move" | "swap";
     part: string | null;
     layout: Layout;
+    /** With sheetWindow: the first sheet of the window ("window", "move", "swap"); `sheet` is its last. */
+    window?: number;
     /** With "fill" and "full" (settings.partsInHoles): whose hole, which copy of it, and how many parts are in it so far. */
     host?: string;
     copy?: number;
@@ -189,6 +191,8 @@ export interface NestOptions {
     helpers?: number;
     /** A Worker of nest-pack's one worker file ("nest-pack/worker"), for hosts whose bundler builds workers itself. */
     createWorker?: () => Worker;
+    /** Work in progress: the last sheets searched together after each try (API.md). Default off. */
+    sheetWindow?: { sheets: number; seconds: number; share?: number; margin?: number };
 }
 /** Whether startNesting's onFrame can run here (it needs WebAssembly). */
 export function canWatch(): boolean;
