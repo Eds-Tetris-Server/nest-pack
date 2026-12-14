@@ -125,8 +125,13 @@ function anglesFor(part, step) {
  * changes only where one of its edges comes square to an axis, so between two of those angles the width and the height
  * are each a single sinusoid in the angle. Every such interval is then closed form: where the part fits is an arc, and
  * the most room inside that arc is at one of a handful of angles. A sweep at any step can step over a part that only
- * fits within a fraction of a degree -- a 20 mm bar fits a 1000 x 600 sheet up to 1121.4 mm long, and from 1118.4 mm
- * up the window it fits in is under half a degree.
+ * fits within a fraction of a degree, though in practice the packer's own need for room usually binds first.
+ *
+ * What is looked for is the most ROOM, `min(W - w, H - h)`, and never the smallest box. A sheet limits each side on
+ * its own, so the smallest-area angle can be the one that does not fit: of the robot plates benchmarked here, the two
+ * turret plates (800 x 496 and 836 x 504) are roughly round, and their smallest-area boxes are 608 x 634 and
+ * 629 x 629 -- square, smaller in area, and both too tall for a 980 x 580 sheet, which they otherwise clear by over
+ * 75 mm square on.
  */
 const slanted = new WeakMap();
 
