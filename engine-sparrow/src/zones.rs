@@ -95,7 +95,7 @@ pub fn place(prob: &mut SPProblem, first: usize) {
 }
 
 /// A tracker of the parts' overlaps; what the zones do to each other and to the strip's end doesn't count.
-fn tracker(prob: &SPProblem, first: usize) -> CollisionTracker {
+pub(crate) fn tracker(prob: &SPProblem, first: usize) -> CollisionTracker {
     let layout = prob.layout();
     let mut ct = CollisionTracker::new(layout);
     let fixed: Vec<usize> = layout.placed_items().iter().filter(|(_, pi)| pi.item().idx() >= first).map(|(pk, _)| ct.pk_idx_map[pk]).collect();
@@ -111,8 +111,16 @@ fn tracker(prob: &SPProblem, first: usize) -> CollisionTracker {
 /// Moves overlapping parts apart, as sparrow's `Separator::separate` with one worker, the items from `first` on staying
 /// put. True when nothing overlaps any more; `prob` is then that state, else the one with the least overlap.
 pub fn separate(prob: &mut SPProblem, first: usize, iters: usize, rng: &mut Xoshiro256PlusPlus, term: &impl Terminator, listener: &mut impl SolutionListener) -> bool {
-    let config = push_config(1, iters);
     let mut ct = tracker(prob, first);
+    separate_with(prob, first, iters, push_config(1, iters).strike_limit, &mut ct, rng, term, listener)
+}
+
+/// `separate` with a tracker kept from earlier separations of the same layout (its weights, what it learned of which
+/// overlaps keep coming back, go on from there) and `strikes` rounds without improvement allowed.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn separate_with(prob: &mut SPProblem, first: usize, iters: usize, strikes: usize, ct: &mut CollisionTracker, rng: &mut Xoshiro256PlusPlus, term: &impl Terminator, listener: &mut impl SolutionListener) -> bool {
+    let mut config = push_config(1, iters);
+    config.strike_limit = strikes;
     let mut min_loss = ct.get_total_loss();
     let mut best = (prob.save(), ct.clone());
     let mut strikes = 0;
@@ -127,7 +135,7 @@ pub fn separate(prob: &mut SPProblem, first: usize, iters: usize, rng: &mut Xosh
                     continue; // clear by now: another part moved away
                 }
                 let item = prob.layout().placed_items()[pk].item();
-                let evaluator = SeparationEvaluator::new(prob.layout(), item, pk, &ct);
+                let evaluator = SeparationEvaluator::new(prob.layout(), item, pk, &*ct);
                 let (found, _) = search_placement(prob.layout(), item, Some(pk), evaluator, config.sample_config, rng);
                 let Some((d_transf, _)) = found else { continue };
                 let item_idx = prob.remove_item(pk).item_idx;

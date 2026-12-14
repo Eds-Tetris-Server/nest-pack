@@ -118,28 +118,128 @@ function anglesFor(part, step) {
 }
 
 /**
- * A part without a grain whose box fits no quarter turn inside the sheet's margin may still fit turned: the angle where
- * its outline's box leaves the most room (to 0.5°), and that turned over end for end. Worked out once per part and sheet.
+ * A part without a grain whose box fits no quarter turn inside the sheet's margin may still fit turned: the angle
+ * where its outline's box leaves the most room, and that turned over end for end. Worked out once per part and sheet.
+ *
+ * The angle is solved, not sampled. A box only ever touches the outline's convex hull, and the hull's touching corner
+ * changes only where one of its edges comes square to an axis, so between two of those angles the width and the height
+ * are each a single sinusoid in the angle. Every such interval is then closed form: where the part fits is an arc, and
+ * the most room inside that arc is at one of a handful of angles. A sweep at any step can step over a part that only
+ * fits within a fraction of a degree, though in practice the packer's own need for room usually binds first.
+ *
+ * What is looked for is the most ROOM, `min(W - w, H - h)`, and never the smallest box. A sheet limits each side on
+ * its own, so the smallest-area angle can be the one that does not fit: of the robot plates benchmarked here, the two
+ * turret plates (800 x 496 and 836 x 504) are roughly round, and their smallest-area boxes are 608 x 634 and
+ * 629 x 629 -- square, smaller in area, and both too tall for a 980 x 580 sheet, which they otherwise clear by over
+ * 75 mm square on.
  */
 const slanted = new WeakMap();
+
+/** f(angle) = c*cos + s*sin as its amplitude and phase: f = m*cos(angle - phase), the form every question below takes. */
+const wave = (c, s) => ({ m: Math.hypot(c, s), phase: Math.atan2(s, c) });
+/** Where m*cos(x - phase) <= k, as arcs of x in [0, 2pi): all of it, none of it, or one arc per turn. */
+function below({ m, phase }, k) {
+  if (m <= 1e-12) return k >= 0 ? [[0, TWO_PI]] : [];
+  if (k >= m) return [[0, TWO_PI]];
+  if (k < -m) return [];
+  const half = Math.acos(Math.max(-1, Math.min(1, k / m))); // cos(x - phase) <= k/m away from the peak
+  const lo = phase + half, hi = phase + TWO_PI - half;
+  return cut(lo, hi);
+}
+const TWO_PI = Math.PI * 2;
+/** An arc from lo to hi as intervals inside [0, 2pi). */
+function cut(lo, hi) {
+  const a = ((lo % TWO_PI) + TWO_PI) % TWO_PI, b = a + (hi - lo);
+  return b <= TWO_PI ? [[a, b]] : [[a, TWO_PI], [0, b - TWO_PI]];
+}
+const overlap = (A, B) => {
+  const out = [];
+  for (const [a0, a1] of A) for (const [b0, b1] of B) {
+    const lo = Math.max(a0, b0), hi = Math.min(a1, b1);
+    if (hi > lo - 1e-12) out.push([lo, hi]);
+  }
+  return out;
+};
+
+/** The convex hull of a loop's points, anticlockwise (Andrew's monotone chain). */
+function hull(points) {
+  const pts = [...points].sort((p, q) => p.x - q.x || p.y - q.y);
+  if (pts.length < 3) return pts;
+  const side = (list) => {
+    const out = [];
+    for (const p of list) {
+      while (out.length >= 2) {
+        const a = out[out.length - 2], b = out[out.length - 1];
+        if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 1e-12) break;
+        out.pop();
+      }
+      out.push(p);
+    }
+    return out;
+  };
+  return [...side(pts).slice(0, -1), ...side([...pts].reverse()).slice(0, -1)];
+}
+
 function slant(part, sheet) {
   if (part.angles || slanted.has(part)) return;
   const W = sheet.width - 2 * sheet.margin, H = sheet.height - 2 * sheet.margin;
   const fits = (w, h) => w <= W + 1e-6 && h <= H + 1e-6;
   if (fits(part.w, part.h) || fits(part.h, part.w)) return slanted.set(part, []);
-  const pts = holding(partLoops(part, "coarse").outline, HOLD);
-  let best = null;
-  for (let i = 1; i < 360; i++) {
-    const a = i / 2, r = (a * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const q of pts) {
-      const x = q.x * c - q.y * s, y = q.x * s + q.y * c;
-      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-    }
-    const room = Math.min(W - (x1 - x0), H - (y1 - y0));
-    if (room >= 0 && (!best || room > best.room)) best = { a, room };
+  const pts = hull(holding(partLoops(part, "coarse").outline, HOLD));
+  if (!pts.length) return slanted.set(part, []);
+
+  // Turned by `angle`, a point sits at x*cos - y*sin across and x*sin + y*cos up, so each corner's reach along either
+  // axis is a sinusoid; the box is the topmost less the bottommost. The corners that give those change only where a
+  // hull edge comes square to an axis, so those angles bound the intervals where one sinusoid each holds.
+  const marks = [0, Math.PI / 2];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const edge = Math.atan2(b.y - a.y, b.x - a.x);
+    for (let k = 0; k < 4; k++) marks.push(((-edge + (k * Math.PI) / 2) % TWO_PI + TWO_PI) % TWO_PI);
   }
-  slanted.set(part, best ? [best.a, best.a + 180] : []);
+  marks.push(TWO_PI);
+  marks.sort((p, q) => p - q);
+
+  const across = (p, angle) => p.x * Math.cos(angle) - p.y * Math.sin(angle);
+  const up = (p, angle) => p.x * Math.sin(angle) + p.y * Math.cos(angle);
+  const pick = (f, angle, most) => pts.reduce((best, p) => (most ? f(p, angle) > f(best, angle) : f(p, angle) < f(best, angle)) ? p : best, pts[0]);
+
+  let best = null;
+  for (let i = 0; i + 1 < marks.length; i++) {
+    const lo = marks[i], hi = marks[i + 1];
+    if (hi - lo < 1e-12) continue;
+    const mid = (lo + hi) / 2;
+    // the four corners the box touches, fixed across this interval
+    const xHi = pick(across, mid, true), xLo = pick(across, mid, false);
+    const yHi = pick(up, mid, true), yLo = pick(up, mid, false);
+    const wv = wave(xHi.x - xLo.x, -(xHi.y - xLo.y));  // the width as the part turns
+    const hv = wave(yHi.y - yLo.y, yHi.x - yLo.x);     // and the height
+    const room = (angle) => Math.min(W - wv.m * Math.cos(angle - wv.phase), H - hv.m * Math.cos(angle - hv.phase));
+    // where it fits at all: inside this interval, under the sheet both ways
+    const where = overlap(overlap(below(wv, W), below(hv, H)), [[lo, hi]]);
+    if (!where.length) continue;
+    // Room is the lesser of two sinusoids, so its best is at an end of where it fits, where either sinusoid turns, or
+    // where the two meet: every one of those is closed form.
+    const meet = wave(wv.m * Math.cos(wv.phase) - hv.m * Math.cos(hv.phase), wv.m * Math.sin(wv.phase) - hv.m * Math.sin(hv.phase));
+    const turns = [wv.phase + Math.PI, hv.phase + Math.PI];
+    if (meet.m > 1e-12) {
+      const k = (W - H) / meet.m;
+      if (Math.abs(k) <= 1) {
+        const half = Math.acos(Math.max(-1, Math.min(1, k)));
+        turns.push(meet.phase + half, meet.phase - half);
+      }
+    }
+    for (const [a0, a1] of where) {
+      for (const angle of [a0, a1, ...turns.map((t) => ((t % TWO_PI) + TWO_PI) % TWO_PI)]) {
+        if (angle < a0 - 1e-9 || angle > a1 + 1e-9) continue;
+        const r = room(angle);
+        if (r >= -1e-9 && (!best || r > best.room)) best = { angle, room: r };
+      }
+    }
+  }
+  if (!best) return slanted.set(part, []);
+  const deg = ((best.angle * 180) / Math.PI) % 180;
+  slanted.set(part, [deg, deg + 180]);
 }
 
 /** Where a watched pass's frames go (`watch`): one sink at a time, set before the pass runs here. */
@@ -281,6 +381,16 @@ async function packAll(data, options = {}) {
   let cut = 0;
   // quick: every pass as light as the first (a first layout soon, and no long pass left running when this run stops)
   const quick = !!options.quick;
+  // window: the last this many sheets searched together (engine-sparrow's window.rs; a proof of concept, off unless
+  // asked for): every pass but the first searches its own last sheets for windowSeconds. With windowOn "best", one task
+  // at a time searches the best layout so far instead; that stalls (one layout searched again ends where it ended: 0.776
+  // of a sheet on the 19 plates, every seed), the passes' different splits between sheets are what the window needs.
+  const windowSheets = quick || options.openHoles ? 0 : options.window || 0, windowSeconds = options.windowSeconds || 0;
+  // (windowShare: the window at most this share of its pass's time; windowMargin: only for passes within this many sheets
+  // of material of the best, before the window)
+  const windowMore = { ...(options.windowShare ? { window_share: options.windowShare } : {}), ...(options.windowMargin != null ? { window_margin: options.windowMargin } : {}) };
+  const windowOnBest = windowSheets > 1 && options.windowOn === "best";
+  let improving = false, improves = 0;
   const queue = [];
   let next = options.from || 0;      // (the first pass: on from passes another run did)
   // Watching (onFrame): frames as layouts (copies numbered as placed), with the part being pushed in (or given up on) by
@@ -299,7 +409,7 @@ async function packAll(data, options = {}) {
     const pass = next++;
     const { step, ...options } = passOptions(quick ? 0 : pass);
     const bound = boundNow();
-    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0, ...(bound ? { bound } : {}) };
+    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0, ...(bound ? { bound } : {}), ...(windowSheets > 1 && !windowOnBest && pass > 0 ? { window: windowSheets, ...(windowSeconds ? { window_seconds: windowSeconds } : {}), ...windowMore } : {}) };
     if (inline) {
       watch(frames(pass));
       // (every frame: a pass takes well under a second, so the host plays them back at its own pace)
@@ -321,6 +431,15 @@ async function packAll(data, options = {}) {
   // so one slow pass doesn't leave the others idle. Many answers may wait behind it: a late pass can take 40 s where
   // the others take 2–5 s (342 plates on 16 workers), and with 4 per helper the helpers went idle one by one, about a
   // quarter of their time. (An answer is only the copies' places.)
+  // The best layout's last sheets, searched together: the engine's request with the layout to start from.
+  const improve = () => {
+    improving = true;
+    const index = new Map(data.parts.map((p, i) => [p.id, i]));
+    const start = best.layout.placements.map((p) => ({ part: index.get(p.id), sheet: p.sheet ?? 0, x: p.x, y: p.y, angle: p.angle ?? 0, flip: !!p.flip }));
+    const payload = { ...req, parts: partsAt(0), seed: (base + 0x5bd1e995 + improves++ * 0x9e3779b9) >>> 0, start, window: windowSheets, ...(windowSeconds ? { window_seconds: windowSeconds } : {}) };
+    track(run("solve", payload));
+    queue[queue.length - 1].improve = true;
+  };
   let running = 0, wake = null;
   const track = (promise) => {
     const entry = { done: false, answer: null };
@@ -329,13 +448,17 @@ async function packAll(data, options = {}) {
     queue.push(entry);
   };
   for (;;) {
-    while (running < (inline ? 1 : inFlight) && queue.length < (inline ? 1 : WAITING * inFlight) && next < maxTries) send();
+    while (running < (inline ? 1 : inFlight) && queue.length < (inline ? 1 : WAITING * inFlight) && next < maxTries) {
+      if (windowOnBest && !inline && best && !improving) improve();
+      else send();
+    }
     if (!queue[0].done) {
       await new Promise((done) => { wake = done; });
       wake = null;
       continue;
     }
-    const { answer, stepped } = queue.shift();
+    const { answer, stepped, improve: improved } = queue.shift();
+    if (improved) improving = false;
     tries++;
     if (answer.cut) {
       cut++; // it stopped where it could no longer beat the best: nothing to offer

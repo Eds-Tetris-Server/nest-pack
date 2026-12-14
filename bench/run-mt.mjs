@@ -1,8 +1,8 @@
-// node bench/run-mt.mjs <job.json> <svgnest|sparrow> [--workers N] [--seconds 60] [--at 5,10,30,60] [--seed 1] [--no-bound]
+// node bench/run-mt.mjs <job.json> <svgnest|sparrow> [--workers N] [--seconds 60] [--at 5,10,30,60] [--seed 1] [--no-bound] [--window K] [--window-seconds S] [--window-on best|pass] [--window-share F] [--window-margin SHEETS] [--save layout.json]
 // (--no-bound: passes are not told the best so far, so none stops early; --watch: frames from one pass at a time, at most one per --frame-ms ms)
 // Packs as a host would: one main thread and N - 1 helper threads (worker_threads, default: the cores - 1 in all), the
 // engine's tasks sent round them. Prints one JSON line: when each better layout came, and the best at each mark.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { Worker } from "node:worker_threads";
 import { performance as perf } from "node:perf_hooks";
@@ -60,8 +60,10 @@ const t0 = performance.now();
 const elu0 = perf.eventLoopUtilization();     // how busy the main thread is (handing out passes, scoring and checking answers)
 const elapsed = () => (performance.now() - t0) / 1000;
 const bests = [];
+let bestLayout = null; // --save: the best layout, and every best's time and score, written at the end
 const onBest = (b) => {
-  const check = checkLayout(original, expand(b.layout));
+  bestLayout = expand(b.layout);
+  const check = checkLayout(original, bestLayout);
   const use = lastSheetUse(original, check.placed);
   // parts lying in another part's hole (a point of theirs inside one of its holes)
   const inside = (pt, q) => { let w = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) { const a = q[i], c = q[j]; if ((a.y > pt.y) !== (c.y > pt.y) && pt.x < ((c.x - a.x) * (pt.y - a.y)) / (c.y - a.y) + a.x) w = !w; } return w; };
@@ -71,7 +73,7 @@ const onBest = (b) => {
 let rejected = 0, cut = 0, frames = 0;
 // --watch: frames on all along, as the page's watch section open (counted, then dropped: the page's drawing isn't here)
 const watching = rest.includes("--watch");
-const options = { ...(watching ? { onFrame: () => { frames++; }, watching: () => true, frameMs: Number(opt("frame-ms", 0)) } : {}), noBound: rest.includes("--no-bound"), fillHoles: holes === "fill" && !opt("plan"), onProgress: (p) => { rejected = p.rejected; cut = p.cut || 0; }, openHoles: holes === "open", seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
+const options = { ...(watching ? { onFrame: () => { frames++; }, watching: () => true, frameMs: Number(opt("frame-ms", 0)) } : {}), noBound: rest.includes("--no-bound"), window: Number(opt("window", 0)), windowSeconds: Number(opt("window-seconds", 0)), windowOn: opt("window-on", "pass"), windowShare: Number(opt("window-share", 0)), windowMargin: opt("window-margin") == null ? undefined : Number(opt("window-margin")), fillHoles: holes === "fill" && !opt("plan"), onProgress: (p) => { rejected = p.rejected; cut = p.cut || 0; }, openHoles: holes === "open", seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
 const hard = setTimeout(() => finish("hard stop"), (seconds + 120) * 1000);
 let result;
 try {
@@ -84,6 +86,7 @@ function finish(note) {
   const at = marks.map((s) => ({ s, ...(bests.filter((b) => b.s <= s).at(-1) || { sheets: null }) }));
   const copies = original.parts.reduce((n, p) => n + p.copies, 0);
   console.log(JSON.stringify({ job: file.split("/").pop().replace(".json", ""), engine, holes, workers, seed, parts: data.parts.length, copies, firstS: bests[0]?.s ?? null, rejected, cut, bound: !options.noBound, watching, frames, at, bests: bests.length, tries: result?.tries, finished, mainBusy: +perf.eventLoopUtilization(elu0).utilization.toFixed(2), endS: +elapsed().toFixed(1), ...(note ? { note } : {}) }));
+  if (opt("save") && bestLayout) writeFileSync(opt("save"), JSON.stringify({ placements: bestLayout.placements, bests }));
   for (const h of helpers) h.terminate();
   process.exit(0);
 }

@@ -75,6 +75,19 @@ test("sparrow: a part too long for the sheet square on, or at 45°, is turned to
   for (const pl of result.best.layout.placements) assert.ok(pl.angle % 90 !== 0, `turned on the slant (${pl.angle}°)`);
 });
 
+test("sparrow: the angle a slanted part is turned to is the best one, not the nearest step of a sweep", async () => {
+  // 1113 × 20 fits 980 × 580 only around 30.0025°, where it leaves 6.14 mm. Solved, that is the angle it gets; the
+  // 0.5° sweep this replaced could only offer 30°, which is 0.0025° off and leaves slightly less room.
+  const data = parsed(exportOf([cornerPart({ outline: [0, 0, 0, 1113, 0, 0, 1113, 20, 0, 0, 20, 0], w: 1113, h: 20 })]));
+  const result = await sparrow.pack(data, { maxTries: 3 });
+  assert.equal(result.best.layout.placements.length, 1);
+  assert.deepEqual(checkLayout(data, result.best.layout).problems, []);
+  // the part may be turned over or end for end, so the angle counts mod 180, either way round
+  const a = ((result.best.layout.placements[0].angle % 180) + 180) % 180;
+  const off = Math.min(Math.abs(a - 30.0025), Math.abs(180 - a - 30.0025));
+  assert.ok(off < 0.02, `turned to the angle that leaves the most room (${a}°, ${off.toFixed(3)}° off)`);
+});
+
 test("sparrow: when no part fits, it says so (none), as SVGnest's packer does", async () => {
   const data = parsed(exportOf([cornerPart({ outline: [0, 0, 0, 2000, 0, 0, 2000, 80, 0, 0, 80, 0], w: 2000, h: 80 })]));
   // (it says so once a pass has tried the 45° steps too: the third)
@@ -100,4 +113,25 @@ test("sparrow: watching it work sends frames and finds the same layouts", async 
     assert.ok(f.layout.placements.every((p) => p.sheet <= f.sheet && p.id === "L"));
     if (f.stage === "push" || f.stage === "gave up") assert.equal(f.part, "L");
   }
+});
+
+test("sparrow: the last sheets searched together (window) give a good layout, never worse than the pass without", async () => {
+  // L parts (some may be turned over, some not), discs and humps over a few small sheets
+  const data = parsed(exportOf([lPart({ copies: 9 }), lPart({ id: "L fixed", check: "16,17,18", copies: 5, up: "fixed" }),
+    rationalDisc({ copies: 8 }), cornerPart({ copies: 2 })], { sheet: { width: 260, height: 160, margin: 5 }, distance: 3 }));
+  let windowed = 0;
+  for (const seed of [1, 2, 3]) {
+    const req = { ...sparrow.request(data, { pass: 1 }), seed };
+    const plain = sparrow.solve(req);
+    const answer = sparrow.solve({ ...req, window: 3, window_seconds: 2 });
+    assert.ok(plain.sheets >= 2, "more than one sheet");
+    const check = checkLayout(data, sparrow.toLayout(data, answer));
+    assert.deepEqual(check.problems, [], `seed ${seed}`);
+    assert.deepEqual(check.missing, [], `seed ${seed}`);
+    assert.ok(answer.window, "the window ran");
+    assert.ok(answer.window.after <= answer.window.before + 1e-6, "the last sheet got no longer");
+    assert.ok(answer.sheets <= plain.sheets, "no more sheets than without it");
+    if (answer.sheets < plain.sheets || answer.window.after < answer.window.before - 1) windowed++;
+  }
+  assert.ok(windowed > 0, "the window shortened something");
 });

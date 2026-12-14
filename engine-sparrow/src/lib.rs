@@ -11,6 +11,7 @@
 
 use anyhow::{Context, Result, bail};
 use jagua_rs::Instant;
+use jagua_rs::geometry::DTransformation;
 use jagua_rs::io::import::Importer;
 use jagua_rs::probs::spp::entities::{SPInstance, SPPlacement, SPProblem, SPSolution};
 use jagua_rs::probs::spp::io::ext_repr::ExtSPInstance;
@@ -30,6 +31,7 @@ use sparrow::util::terminator::{BasicTerminator, Terminator};
 use std::time::Duration;
 
 pub mod fill;
+pub mod window;
 pub mod zones;
 pub use fill::{FillFrame, FillRequest, Filled, fill, fill_watching};
 pub use zones::KeepOut;
@@ -100,6 +102,28 @@ pub struct Request {
     /// The sheets there are (None: as many as it takes): what they can't take is left over.
     #[serde(default)]
     pub max_sheets: Option<usize>,
+    /// The last this many sheets searched together once all are filled (`window`; 0 or 1: they aren't).
+    #[serde(default)]
+    pub window: usize,
+    /// Failed steps allowed in that search, and its separator's iterations without improvement.
+    #[serde(default = "window_tries")]
+    pub window_tries: usize,
+    #[serde(default = "window_iters")]
+    pub window_iters: usize,
+    /// Seconds that search may take at most (also within `seconds`).
+    #[serde(default = "window_seconds")]
+    pub window_seconds: f64,
+    /// Above 0: the window gets at most this share of the time its pass took (and still no more than window_seconds),
+    /// so a big job's quick window doesn't cost it passes.
+    #[serde(default)]
+    pub window_share: f64,
+    /// Some: the window only for passes within this many sheets of material of the best layout (the bound), before it.
+    #[serde(default)]
+    pub window_margin: Option<f64>,
+    /// A layout to start from (as answers give them): no sheets are filled, its last `window` sheets are searched
+    /// together for `window_seconds` (`improve`).
+    #[serde(default)]
+    pub start: Option<Vec<Placement>>,
 }
 
 /// A layout to beat: its sheets, and how far right its last sheet reaches (sheet coordinates, mm, as the request's
@@ -124,8 +148,17 @@ fn iters() -> usize {
 fn effort() -> usize {
     3
 }
+fn window_tries() -> usize {
+    12
+}
+fn window_iters() -> usize {
+    100
+}
+fn window_seconds() -> f64 {
+    5.0
+}
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Placement {
     pub part: usize,
     pub sheet: usize,
@@ -156,6 +189,9 @@ pub struct Answer {
     /// Stopped before the end: it could not have beaten the request's `bound` (the placements are the sheets done).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cut: bool,
+    /// What searching the last sheets together did (`Request::window`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<window::WindowReport>,
 }
 
 /// What a pass looks like right now, for watching it work: the sheets done and the one being filled, which may have parts
@@ -487,6 +523,9 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
     if req.parts.is_empty() {
         bail!("no parts");
     }
+    if let Some(start) = &req.start {
+        return improve(req, start);
+    }
     let separation = req.distance + SLACK;
     // The strip's container shrinks by half the separation and parts grow by as much: a part's real outline stays a
     // whole separation from the container's edge. The container starts `inset` in from the sheet's edge so that it is
@@ -516,6 +555,8 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
     let mut cut = false;
     // (the sheets after the last one with zones of its own are all the same)
     let same_from = req.keep_out.iter().filter_map(|k| k.sheet).map(|s| s + 1).max().unwrap_or(0);
+    // (the last `window` sheets' solutions, and whether each had zones)
+    let mut kept: Vec<(usize, SPSolution, bool)> = Vec::new();
     while left.iter().any(|&c| c > 0) && req.max_sheets.is_none_or(|most| sheet < most) {
         if let Some(b) = req.bound {
             let need: f64 = left.iter().zip(&areas).map(|(&c, a)| c as f64 * a).sum();
@@ -560,6 +601,12 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
             press = Some((before + inset, t1.elapsed().as_secs_f64()));
         }
         let these = placed(&solution, &req.parts);
+        if req.window >= 2 {
+            kept.push((sheet, solution.clone(), zoned));
+            if kept.len() > req.window {
+                kept.remove(0);
+            }
+        }
         for p in &these {
             placements.push(to_layout(p, &req.parts[p.part], sheet, inset));
             left[p.part] -= 1;
@@ -571,10 +618,82 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
         rounds.push(Round { parts: n_parts, placed: these.len(), strip: right, seconds: t0.elapsed().as_secs_f64(), press });
         sheet += 1;
     }
+    // The last sheets searched together (not with no-go zones on them, yet).
+    let mut window = None;
+    // (sheets of material: the full sheets and the last one's share inside its margins, as the page counts them)
+    let material = |sheets: usize, right: f64| sheets as f64 - 1.0 + ((right - req.sheet.margin) / inside_w).clamp(0.0, 1.0);
+    let close = match (req.window_margin, req.bound, rounds.last()) {
+        (Some(margin), Some(b), Some(last)) => material(sheet, last.strip + inset) <= material(b.sheets, b.right) + margin,
+        _ => true,
+    };
+    if !cut && close && kept.len() >= 2 && !kept.iter().any(|k| k.2) && kept.windows(2).all(|w| w[1].0 == w[0].0 + 1) {
+        let base = kept[0].0;
+        let first = all.items.len();
+        let sheets: Vec<Vec<(usize, DTransformation)>> = kept
+            .iter()
+            .map(|k| k.1.layout_snapshot().placed_items().values().filter(|pi| pi.item().idx() < first).map(|pi| (pi.item().idx(), pi.d_transf())).collect())
+            .collect();
+        let mut seconds = req.window_seconds.max(0.0);
+        if req.window_share > 0.0 {
+            seconds = seconds.min(req.window_share * start.elapsed().as_secs_f64());
+        }
+        let until = deadline.min(Instant::now() + Duration::from_secs_f64(seconds));
+        if let Some((found, report)) = window::search(&all, &req.parts, &sheets, length as f32, req.distance, req.window_tries, req.window_iters, &mut rng, until)? {
+            placements.retain(|p: &Placement| p.sheet < base);
+            for (j, p) in &found {
+                placements.push(to_layout(p, &req.parts[p.part], base + j, inset));
+            }
+            window = Some(report);
+        }
+    }
     let unplaced = if cut { Vec::new() } else { left.iter().enumerate().flat_map(|(i, &c)| std::iter::repeat_n(i, c as usize)).collect() };
     // (sheets passed over at the end, with nothing on them, don't count)
     let sheet = if cut { sheet } else { placements.iter().map(|p: &Placement| p.sheet + 1).max().unwrap_or(0) };
-    Ok(Answer { sheets: sheet, placements, unplaced, rounds, cut })
+    Ok(Answer { sheets: sheet, placements, unplaced, rounds, cut, window })
+}
+
+/// A layout made better: its last `window` sheets searched together for `window_seconds` (window.rs), the sheets before
+/// them as they are. The layout is given back as it was when that finds nothing.
+fn improve(req: &Request, start: &[Placement]) -> Result<Answer> {
+    let separation = req.distance + SLACK;
+    let inset = req.sheet.margin + SLACK / 2.0 - separation;
+    let length = req.sheet.width - 2.0 * inset;
+    let height = req.sheet.height - 2.0 * inset;
+    let deadline = Instant::now() + Duration::from_secs_f64(req.seconds.max(0.0).min(req.window_seconds.max(0.0)));
+    let mut rng = Xoshiro256PlusPlus::seed_from_u64(req.seed);
+    let copies: Vec<u64> = req.parts.iter().map(|p| p.copies).collect();
+    let all = cached_instance(req, &copies, height)?;
+    let sheets = start.iter().map(|p| p.sheet + 1).max().unwrap_or(0);
+    let k = req.window.min(sheets);
+    let unchanged = |window| Answer { sheets, placements: start.to_vec(), unplaced: Vec::new(), rounds: Vec::new(), cut: false, window };
+    if k < 2 || !req.keep_out.is_empty() {
+        return Ok(unchanged(None));
+    }
+    let base = sheets - k;
+    let mut window_sheets: Vec<Vec<(usize, DTransformation)>> = vec![Vec::new(); k];
+    for p in start.iter().filter(|p| p.sheet >= base) {
+        let Some(item_idx) = all.item_idx(p.part as u64) else { bail!("part {} is not in the instance", p.part) };
+        // (to_layout turned back: a flipped copy's angle less 180, and its move less Rot(R)·(w, 0); off the sheet's inset)
+        let (rotation, tx, ty) = if p.flip {
+            let r = p.angle - 180.0;
+            let (sin, cos) = r.to_radians().sin_cos();
+            (r, p.x - inset - cos * req.parts[p.part].w, p.y - inset - sin * req.parts[p.part].w)
+        } else {
+            (p.angle, p.x - inset, p.y - inset)
+        };
+        let ext = DTransformation::new((rotation as f32).to_radians(), (tx as f32, ty as f32)).with_reflection(p.flip);
+        let d_transf = jagua_rs::io::import::ext_to_int_transformation(&ext, &all.item(item_idx).shape_orig().pre_transform);
+        window_sheets[p.sheet - base].push((item_idx, d_transf));
+    }
+    let Some((found, report)) = window::search(&all, &req.parts, &window_sheets, length as f32, req.distance, req.window_tries, req.window_iters, &mut rng, deadline)? else {
+        return Ok(unchanged(None));
+    };
+    let mut placements: Vec<Placement> = start.iter().filter(|p| p.sheet < base).cloned().collect();
+    for (j, p) in &found {
+        placements.push(to_layout(p, &req.parts[p.part], base + j, inset));
+    }
+    let sheets = placements.iter().map(|p| p.sheet + 1).max().unwrap_or(0);
+    Ok(Answer { sheets, placements, unplaced: Vec::new(), rounds: Vec::new(), cut: false, window: Some(report) })
 }
 
 /// The browser's entry: a request as JSON in, the answer as JSON out (an error as a thrown string).
