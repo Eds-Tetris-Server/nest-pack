@@ -221,3 +221,37 @@ for (const how of ["fillHoles", "openHoles"]) {
     assert.ok(inHoles(data, result.best.layout) >= 1, "a part in the frame's hole");
   });
 }
+
+// Filling a hole must never LOSE the part that went in it. A filled host and a plain copy of the same part are the
+// same shape, so when only some copies fit, whichever the engine reaches first is the one placed -- and the filled one
+// carries its contents. Built with the plain copies first, a capped sheet placed a bare frame and dropped the insert
+// that had been absorbed into the other one: fill made the result strictly worse than no fill.
+test("sparrow with fillHoles: a filled host is placed before a bare copy, so the part in the hole is not lost", async () => {
+  const rect = (w, h) => [0, 0, 0, w, 0, 0, w, h, 0, 0, h, 0];
+  // one 80 x 60 sheet holds one frame only; the insert fits the frame's hole with room (30 + 2*2 <= 40, 10 + 2*2 <= 20)
+  const job = (copies) => parsed({
+    format: "nest-layout 4", units: "mm",
+    settings: { sheet: { width: 80, height: 60, margin: 2 }, distance: 2, maxSheets: 1 },
+    parts: [
+      { id: "frame", copies, w: 60, h: 40, up: "any", check: "f", outline: rect(60, 40),
+        holes: [[10, 10, 0, 50, 10, 0, 50, 30, 0, 10, 30, 0]] },
+      { id: "insert", copies: 1, w: 30, h: 10, up: "any", check: "i", outline: rect(30, 10) },
+    ],
+  });
+
+  for (const seed of [1, 2]) {
+    // two frames, one sheet: the frame that goes on it must be the filled one
+    const data = job(2);
+    const result = await sparrow.pack(data, { maxTries: 20, seed, fillHoles: true });
+    assert.ok(result.best, `seed ${seed}: a layout`);
+    const ids = result.best.layout.placements.map((p) => p.id).sort();
+    assert.deepEqual(ids, ["frame", "insert"], `seed ${seed}: the insert came with its host`);
+    assert.deepEqual(checkLayout(data, result.best.layout).problems, [], `seed ${seed}`);
+    assert.ok(inHoles(data, result.best.layout) >= 1, `seed ${seed}: the insert is in the hole`);
+
+    // and filling never does worse than not filling, which is what made this a bug rather than a missed chance
+    const plain = await sparrow.pack(job(2), { maxTries: 20, seed });
+    assert.ok(result.best.layout.placements.length >= plain.best.layout.placements.length,
+      `seed ${seed}: fill placed ${result.best.layout.placements.length}, no fill ${plain.best.layout.placements.length}`);
+  }
+});

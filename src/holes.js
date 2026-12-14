@@ -121,7 +121,12 @@ export function applyFill(data, plan) {
     left.set(f.host, left.get(f.host) - 1);
     walk(f.contents, (c) => left.set(c.id, left.get(c.id) - 1));
   }
-  const parts = data.parts.filter((p) => left.get(p.id) > 0).map((p) => ({ ...p, copies: left.get(p.id) }));
+  // The copies no fill used. They go in AFTER the filled ones below: a filled host and a plain one are the same shape,
+  // so when only some of them fit, whichever the engine reaches first is the one placed -- and a filled host carries
+  // its contents, so placing it instead of a plain copy puts more parts on the sheet for the same room. Built the other
+  // way round, filling a hole could LOSE the part that went in it: its host was the copy left over.
+  const spare = data.parts.filter((p) => left.get(p.id) > 0).map((p) => ({ ...p, copies: left.get(p.id) }));
+  const parts = [];
   // (a filled part turns as freely as its host would: the 45° passes too, as a big plate that only fits the sheet on
   // the slant needs. Only a grain limits it: its own, or a content's, to the angles that keep every one on its grain)
   const grained = [];
@@ -164,6 +169,7 @@ export function applyFill(data, plan) {
     // (a grained content turned over would read its grain the other way: kept the way it lies)
     filled.up = "fixed";
   }
+  parts.push(...spare);
   let moved = 0;
   for (const f of plan) walk(f.contents, () => moved++);
   return { data: { ...data, parts }, expand, moved };
