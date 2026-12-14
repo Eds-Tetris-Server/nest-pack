@@ -468,3 +468,18 @@ The natural fix is to absorb EXTRA into the sheet rather than the parts, as spac
 0.05 mm larger inside the packer is meaningless against real stock tolerances and would make every exact-fit case
 work. Not done here: it is a change to how layouts come out, and wants deciding rather than slipping into a bench
 branch.
+
+Where the room actually goes, measured on the 1000.05 sheet that did hold both halves: left edge 0.0070, between the
+parts 0.0130, right edge 0.0300 (unused: it never pressed right), bottom 0.0070, top 0.0030. So the pair needed
+**0.027**, not the 0.05 the sweep suggested -- about 0.02 by design (EXTRA at each edge, SLACK between) and ~0.007 the
+separator does not squeeze out.
+
+That splits the fix in two, and only the first half is easy:
+
+- **Taking EXTRA off the edges fixes the worst case.** A part exactly as large as the sheet needs only the two edge
+  allowances, 0.01 in total, so "no layout at all" goes away. It also makes a margin of m mean m, rather than today's
+  m + 0.005 (`inset = margin + SLACK/2 - separation` in the engine, `margin - half` in `packer.js`). The margin is
+  nothing but a smaller rectangle in sheet coordinates: no coordinates are moved, so this is a one-line change in each.
+- **It does not fix exact division.** Two parts filling a sheet still need the 0.01 between them and the separator's
+  ~0.007 on top. Closing that means SLACK going to zero between parts, which is the one thing it cannot do: it is what
+  keeps parts from overlapping once positions are rounded to 0.001 mm.
