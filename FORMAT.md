@@ -37,6 +37,7 @@ This file is all you need to write either side. "Must" is a rule the other side 
 | `settings.sheet` | required | `{ "width", "height", "margin" }`. Every sheet is this size. Width and height over 0, margin 0 or more and less than half of each. |
 | `settings.distance` | required | The smallest gap between two parts, 0 or more. |
 | `settings.grain` | optional | `"width"` or `"height"`: which way the sheet's grain runs. For information: each part's `angles` already allow for it. |
+| `settings.partsInHoles` | optional | `true`: put small parts in the holes of big ones. `false` or left out: don't try. A tool that can't fill holes ignores it. In `nest-layout` 3 and 4. |
 | `parts` | required | At least one part. |
 
 Each part:

@@ -392,6 +392,7 @@ export function parseExport(text) {
     return { error: "The sheet size or margin is not right." };
   }
   if (!isNum(st.distance) || st.distance < 0) return { error: "The distance between parts is not right." };
+  if (st.partsInHoles !== undefined && typeof st.partsInHoles !== "boolean") return { error: "Parts in holes must be true or false." };
   const zones = zoneProblem(d);
   if (zones) return { error: zones };
   if (!Array.isArray(d.parts) || !d.parts.length) return { error: "There are no parts in this export." };

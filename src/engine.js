@@ -1,6 +1,7 @@
 // The packing engine behind startNesting: swap this module to change how nest-pack packs. Nothing outside nest-pack
 // sees it. An engine gives
 //   pack(data, { seed, quietMs, shouldStop, run, helpers, onBest, onProgress }) -> { tries, tooBig, none }
+//     (parts in holes when the export asks for them: data.settings.partsInHoles)
 //     run(task, payload) -> Promise: one of its tasks, worked out on a helper worker (or here when there is none);
 //     helpers: how many helper workers there are; onBest({ layout, sheets, tries, tooBig, ... }) for every better layout;
 //   tasks: { name: (payload) => result }, the jobs its helper workers run.
@@ -17,7 +18,8 @@ export function pack(data, options) {
   if (!sparrow.ready() && (data.settings.keepOut?.length || data.settings.maxSheets)) {
     throw new Error("No-go zones and a sheet limit need WebAssembly, which can't run here.");
   }
-  return sparrow.ready() ? sparrow.pack(data, options) : svgnest(data, options);
+  // (SVGnest's packer can't put parts in holes: it packs as if the export didn't ask)
+  return sparrow.ready() ? sparrow.pack(data, { ...options, fillHoles: data.settings.partsInHoles === true }) : svgnest(data, options);
 }
 
 /** Where the frames of the next solves with `watch: true` go (null: none): one sink at a time. */

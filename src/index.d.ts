@@ -133,8 +133,6 @@ export function pack(
         /** How much the earlier sheets' widths count against the last sheet's (default EARLIER_SHEETS, 0.1; 1: SVGnest). */
         earlierSheets?: number;
         shouldStop?: () => boolean;
-        /** As startNesting's. */
-        partsInHoles?: boolean;
         /** For the fallback packer only, as earlierSheets. */
         levels?: number[];
         tolerance?: number;
@@ -153,12 +151,12 @@ export interface NestResult {
     none: boolean;
 }
 /** The host API's version (API.md). */
-export const API_VERSION: 1;
+export const API_VERSION: 2;
 /**
  * A watched pass right now (startNesting's onFrame): the sheets done and the one being filled. Its parts may overlap
  * while they are moved apart, so it is for showing only, never a layout for Onshape. stage: "place" (copies put where
  * they fit), "push" (a copy pushed in, the others moved aside), "gave up" (that copy waits for a later sheet),
- * "press" (the last sheet pressed towards x = 0), and with partsInHoles "fill" (part went in a hole) and "full" (no room
+ * "press" (the last sheet pressed towards x = 0), and with settings.partsInHoles "fill" (part went in a hole) and "full" (no room
  * left for it); part: the id being pushed in or given up on.
  */
 export interface Frame {
@@ -167,7 +165,7 @@ export interface Frame {
     stage: "place" | "push" | "gave up" | "press" | "fill" | "full";
     part: string | null;
     layout: Layout;
-    /** With "fill" and "full" (partsInHoles): whose hole, which copy of it, and how many parts are in it so far. */
+    /** With "fill" and "full" (settings.partsInHoles): whose hole, which copy of it, and how many parts are in it so far. */
     host?: string;
     copy?: number;
     inside?: number;
@@ -191,11 +189,6 @@ export interface NestOptions {
     helpers?: number;
     /** A Worker of nest-pack's one worker file ("nest-pack/worker"), for hosts whose bundler builds workers itself. */
     createWorker?: () => Worker;
-    /**
-     * Put small parts in big parts' holes before packing (sparrow engine; SVGnest's packer ignores it): the holes are
-     * filled first, and a part with parts in its holes is packed as one. Default false.
-     */
-    partsInHoles?: boolean;
 }
 /** Whether startNesting's onFrame can run here (it needs WebAssembly). */
 export function canWatch(): boolean;

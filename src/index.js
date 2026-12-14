@@ -11,16 +11,16 @@ export { toDxf, DXF_LAYERS } from "./dxf.js";
 /**
  * Packs on this thread (Node, or a worker of the host's own), with the same engine as startNesting: until quietMs passes without
  * a better layout, maxTries tries are done, or shouldStop() says so. Every layout onBest gets has passed checkLayout. Rejects when
- * a job with no-go zones or a sheet limit can't run because WebAssembly can't. partsInHoles as startNesting's.
+ * a job with no-go zones or a sheet limit can't run because WebAssembly can't.
  */
-export async function pack(data, { partsInHoles, ...options } = {}) {
+export async function pack(data, options = {}) {
   // (loaded when asked for: the engine is 2 MB, and a page that packs in workers never needs it here)
   const engine = await import("./engine.js");
-  return engine.pack(data, { ...options, ...(partsInHoles && canWatch() ? { fillHoles: true } : {}) });
+  return engine.pack(data, options);
 }
 
 /** The host API's version: what API.md promises. Bumped only when that changes. */
-export const API_VERSION = 1;
+export const API_VERSION = 2;
 
 /**
  * Whether watching it work (startNesting's onFrame) can run here: only the sparrow engine sends frames, and it needs
@@ -45,14 +45,12 @@ export function canWatch() {
  *   watching: whether frames come from the start (default true when onFrame is given); watch(on) changes it;
  *   workers: how many workers in all (default: the cores but one, left for everything else, and at least 2; hosts that share the page should use fewer), helpers: the
  *     older way to say it (workers - 1);
- *   partsInHoles: put small parts in big parts' holes before packing (sparrow engine; SVGnest's packer ignores it):
- *     the holes are filled first and a part with parts in its holes is packed as one. Default false.
  *   createWorker: () => Worker, for hosts whose bundler builds workers itself: a Worker of nest-pack's one worker file
  *     ("nest-pack/worker"). Default: that file, next to this one.
  * Gives { stop(), watch(on), done }: done resolves with the last best ({ layout, sheets, tooBig, tries, stopped, none }) when the
  * packing stops by itself or stop() is called, and rejects when a worker breaks the run.
  */
-export function startNesting(data, { onBest, onProgress, onFrame, watching = true, quietMs, seed, workers, helpers, createWorker, partsInHoles } = {}) {
+export function startNesting(data, { onBest, onProgress, onFrame, watching = true, quietMs, seed, workers, helpers, createWorker } = {}) {
   const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
   if (onFrame && !canWatch()) onFrame = undefined;
   const total = workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores - 1));
@@ -101,7 +99,7 @@ export function startNesting(data, { onBest, onProgress, onFrame, watching = tru
     end();
     fail(new Error(event.message || "The packing worker failed"));
   };
-  main.postMessage({ role: "main", data, quietMs, seed, ports, frames: !!onFrame, watch: !!onFrame && !!watching, partsInHoles: !!partsInHoles }, ports);
+  main.postMessage({ role: "main", data, quietMs, seed, ports, frames: !!onFrame, watch: !!onFrame && !!watching }, ports);
   return {
     done,
     /** Frames (onFrame) on or off from the next pass sent; nothing without onFrame. */
