@@ -540,3 +540,37 @@ So the workable version is to leave the parts alone and shrink the allowance at 
 part exactly the size of the sheet giving no layout, makes a margin of m mean m, and leaves the constant that holds
 the part-in-hole case together where it is. It does not fix exact division of a sheet between several parts, which
 needs the inter-part 0.01.
+
+#### Why sparrow manages these and nest-pack does not
+
+sparrow adds no clearance at all: its sources set no shape offset, parts touch exactly, and overlap is judged by
+jagua's collision detection at `f32`. nest-pack uses the same jagua mechanism (`ShapeModifyMode::Deflate` with
+`offset: separation / 2` in `fill.rs`), only with a value sparrow does not use. But the slack is not why the
+exact-fit sheets fail: rebuilt at `SLACK = 0.002`, four 500 x 500 quarters still take four sheets.
+
+The difference is architectural, and one pair of runs shows it. The same four quarters, the same tolerance in the
+constrained direction:
+
+| | |
+|---|---|
+| fixed bin, 1000.05 x 1000.05 | 4 sheets, 28.6% |
+| strip, 3000 x 1000.05, width free | **the 2 x 2, 100%** |
+
+With the width free the tight arrangement is found at 0.005% of room in the other direction -- the same 0.005% that
+fails outright in a fixed bin.
+
+**sparrow only ever constrains one dimension.** It shrinks the strip by 8%, halving on failure, so every tight
+arrangement is reached by compressing one that already worked: the separator never has to *find* a tight
+configuration, only to hold one while the walls close in. nest-pack's `fill_sheet` constrains both dimensions at
+once, placing parts clear into the final sheet, so it must discover the tight arrangement from a random start. The
+~0.1% it needs is the room to shuffle parts into place, not the room to hold them.
+
+That is also why `press_left` changed nothing: it compresses the width of a sheet already filled, so the row
+structure it inherits was fixed during the fill.
+
+So the fix, if it is wanted, is to fill a sheet by *compressing into* it rather than placing into it: run the strip
+search at the sheet's height and cut at the sheet's width. That is a real change to how layouts are made, not a
+constant.
+
+This does not explain jakobs2, which is already the free-width case and still trails sparrow by 4.4 points. Something
+else is at work in the strip path.
