@@ -574,3 +574,31 @@ constant.
 
 This does not explain jakobs2, which is already the free-width case and still trails sparrow by 4.4 points. Something
 else is at work in the strip path.
+
+#### jakobs2: it is the exploration phase
+
+sparrow's own binary, built and run on the same machine as every nest-pack figure above, on the same instance, with
+the same budget and thread count (`sparrow -i data/input/jakobs2.json -t 120 -s 1 --workers 4`, pinned to four cores):
+
+| | density at 120 s |
+|---|---|
+| nest-pack | 80.40% |
+| sparrow | **83.90%** |
+
+So the 4.4 points against the paper's 20-minute mean are not a budget difference: 3.5 of them are there at an equal
+120 seconds. (sparrow's 83.90 at 120 s against its published 84.77 mean at 20 minutes is itself consistent, so the
+two measurements hang together.)
+
+sparrow's log says where its result comes from. It spends **80% of the time exploring and 20% compressing**, and the
+compression phase reports `compressed from 83.886% to 83.901% (+0.015%)`: effectively all of the result is made
+during exploration, which shuffles parts within a fixed strip width, accepting worse layouts on the way. nest-pack
+has no equivalent. Its `press_left` is the compression half alone, and its exploring is done by starting over: 215
+independent layouts in those 120 seconds, each filled from scratch.
+
+That fits everything else measured here. nest-pack's jakobs2 result is 80.40% at 120 s and still 80.40% at 1200 s,
+and 80.30 to 80.50 over nine seeds: a search that saturates, as restarts do once the good orders have been tried.
+sparrow's keeps climbing, as a continuous search does.
+
+Two things were ruled out along the way, both rebuilt and run: the press's step floor at sparrow's own 0.002%
+(sparrow's log refines that far, nest-pack stops at 0.2%) leaves jakobs2 at exactly 80.40%, and `SLACK` at a fifth
+changes none of the fixed-bin cases either. The gap is the missing phase, not a constant.
