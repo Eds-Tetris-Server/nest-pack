@@ -285,3 +285,45 @@ material at 120 s, and how many parts ended up in a hole:
 - It costs time to start: the first layout comes at 11.2 s instead of 5.2 (160 plates) and 20.5 instead of 15.4 (342),
   since the holes have to be read in and tried.
 - On the 19 Arm Plates no part fits in any hole, so fill changes nothing there.
+
+### The ESICUP strip-packing instances (2026-12-14, Flow, 4 threads each, 120 s)
+
+sparrow's own benchmark set (github.com/JeroenGar/sparrow, `data/input/*.json`; the classics plus the ten `gardeyn`
+instances, ESICUP's datasets are CC0). Converted to nest-pack exports by `bench/esicup/from-gardeyn.mjs` in nest-pack-data:
+each strip becomes one sheet of the strip's height, long enough to hold everything, scaled so the strip is 10000 high
+(nest-pack keeps a fixed 0.01 mm of slack between parts, which is a millionth of that), with no clearance and each
+item's own allowed rotations. nest-pack's `efficiency` (covered / used) is then exactly the paper's density, so the two
+are directly comparable. Four instances at a time, 4 workers each on Flow's 16 cores, seed 1, 120 s.
+
+The paper's figures (arXiv:2509.13329v4, Table 2 and 3) are the mean and the best of 100 runs of **20 minutes** each on
+3 threads of a Ryzen 9 7950X. So this is nest-pack on a tenth of the time, once, not a fair contest with sparrow — it
+is a check that the wrapper round sparrow does not throw away what the engine can do.
+
+| instance | parts | angles | nest-pack, 120 s | paper mean | paper best | vs mean |
+|---|---|---|---|---|---|---|
+| albano | 24 | 2 | 87.70% | 89.47 | 89.82 | −1.77 |
+| dagli | 30 | 2 | 86.20% | 89.26 | 90.17 | −3.06 |
+| fu | 12 | 4 | 90.10% | 92.24 | 92.41 | −2.14 |
+| jakobs1 | 25 | 4 | 88.90% | 89.09 | 89.26 | **−0.19** |
+| jakobs2 | 25 | 4 | 80.40% | 84.77 | 87.73 | −4.37 |
+| mao | 20 | 4 | 83.30% | 86.14 | 86.87 | −2.84 |
+| marques | 24 | 4 | 89.10% | 90.93 | 92.02 | −1.83 |
+| shapes0 | 43 | 1 | 65.30% | 68.60 | 69.98 | −3.30 |
+| shapes1 | 43 | 2 | 72.60% | 75.69 | 76.73 | −3.09 |
+| shirts | 99 | 2 | 87.30% | 89.66 | 90.92 | −2.36 |
+| swim | 48 | 2 | 75.10% | 78.26 | 79.83 | −3.16 |
+| trousers | 64 | 2 | 89.80% | 91.73 | 92.62 | −1.93 |
+| blaz1 | 28 | 2 | 81.20% | — | — | — |
+
+**2.50 points off the published mean on average**, worst 4.37 (jakobs2), best 0.19 (jakobs1). Every layout came out
+valid, with nothing missing and no overlap.
+
+The ten `gardeyn` instances have no published figures (the paper shows only pictures of them): gardeyn0 88.30,
+gardeyn1 86.70, gardeyn2 85.90, gardeyn3 85.00, gardeyn4 73.80, gardeyn5 63.80, gardeyn6 89.10, gardeyn7 82.30,
+gardeyn8 85.90, gardeyn9 83.50.
+
+An **earlier run of this table was wrong** and is not kept: the converter read the allowed rotations from
+`allowed_orientations`, which sparrow's instances do not use (they carry `orientation.rotation.angles`), so every
+instance silently got nest-pack's default 0/90/180/270. shapes0, which allows no rotation at all, came out 5.2 points
+*above* the published mean, which is what gave it away. The converter now refuses an item that states no orientation
+rather than letting the default stand.
