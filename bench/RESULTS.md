@@ -623,3 +623,31 @@ pass can start (215 passes in those same 120 seconds). One cannot be dropped int
 Adopting it means changing nest-pack's pass loop, not calling a function: a sheet would be improved continuously for
 its share of the budget instead of being re-filled and re-pressed. That is a real piece of design work, with a clear
 prize -- sparrow reaches 83.90% where nest-pack reaches 80.40% on the same machine, budget and seed.
+
+#### Does the seed matter more to a search that restarts?
+
+It matters **less**, which is the opposite of what "random restarts" suggests. Eight seeds each on the 160-plate job,
+120 s, one run per seed and no portfolio on either side (nest-pack master, 4 workers a run; Nestbolt one
+single-threaded process a run, one core):
+
+| | range | spread | sd | mean |
+|---|---|---|---|---|
+| nest-pack | 8.386 – 8.456 | **0.070** | 0.024 | 8.423 |
+| Nestbolt | 8.200 – 8.343 | **0.143** | 0.053 | 8.293 |
+
+nest-pack's spread is half Nestbolt's. Keeping the best of a couple of hundred restarts is itself an averaging step:
+the seed only decides which orders get tried, and the best of that many lands in much the same place every time.
+A search that keeps pushing one layout commits to a trajectory, so its start matters twice as much. The same shows on
+jakobs2, where nine seeds give 80.30 to 80.50 while sparrow's published figures for that instance run from an 84.77
+mean to an 87.73 best over 100 runs.
+
+Two consequences:
+
+- Nestbolt's mean is still the better one (8.293 against 8.423) on a quarter of the cores per run, as everywhere else
+  here.
+- **A portfolio pays off for Nestbolt and barely for nest-pack.** Nestbolt's best seed beats its own mean by 0.093,
+  nest-pack's by 0.037 -- about 2.5 times less to gain. nest-pack already is a portfolio; there is little left to
+  extract by running it several times and keeping the best.
+
+So the trade is: nest-pack gives nearly the same answer every time, and Nestbolt a better answer on average and a much
+better one sometimes.
