@@ -1,6 +1,7 @@
 // Draws placed parts on their sheets, as SVG text, arcs as arcs. y up on the sheet, so it is flipped here.
 
 import { zoneLoops } from "./zones.js";
+import { isTall, turnData, placedTurned } from "./turn.js";
 
 export const TITLE = 34;           // mm above each sheet, for its name
 
@@ -10,9 +11,11 @@ const n = (v) => +v.toFixed(2);
 /**
  * data: a parsed export. placed: from checkLayout. sheets: how many to draw (at least the ones used). One <svg> per
  * sheet. Classes: sheetname, sheet, margin, zone (the no-go zones), part k0..k5, label. `from`: the sheet the first one
- * drawn is, for its no-go zones (a caller that draws one sheet of a layout as the first).
+ * drawn is, for its no-go zones (a caller that draws one sheet of a layout as the first). `lying`: a sheet taller than
+ * wide is drawn a quarter turn clockwise, its bottom edge on the left, as it is packed (the picture only).
  */
-export function svg(data, placed, sheets, from = 0) {
+export function svg(data, placed, sheets, from = 0, { lying = false } = {}) {
+  if (lying && isTall(data)) return svg(turnData(data), placedTurned(placed, data), sheets, from);
   const W = data.settings.sheet.width, H = data.settings.sheet.height, m = data.settings.sheet.margin;
   const count = Math.max(sheets || 1, ...placed.map((p) => p.sheet + 1));
   const kinds = new Map(data.parts.map((p, i) => [p.id, i % 6]));

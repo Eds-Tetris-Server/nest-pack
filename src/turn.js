@@ -47,6 +47,12 @@ export function turnData(data) {
   return result;
 }
 
+/** A placement on the export's sheet, as it lies on the turned one (turnBack's inverse). */
+export function turnPlacement(placement, data) {
+  const W = data.settings.sheet.width;
+  return { ...placement, x: placement.y, y: W - placement.x, angle: norm(placement.angle - 90) };
+}
+
 /** A placement on the turned sheet, back on the export's sheet. */
 export function turnBack(placement, data) {
   const W = data.settings.sheet.width;
@@ -60,12 +66,14 @@ export function layoutBack(layout, data) {
   return { ...layout, settings, placements: layout.placements.map((p) => turnBack(p, data)) };
 }
 
-/** Placed copies ({ sheet, outline, box }) on the export's sheet, as they lie on the turned one. */
+/** Placed copies ({ sheet, outline, holes, box }) on the export's sheet, as they lie on the turned one. */
 export function placedTurned(placed, data) {
   const W = data.settings.sheet.width;
+  const loop = (l) => l.map((q) => ({ ...q, x: q.y, y: W - q.x }));
   return placed.map((p) => ({
     ...p,
-    outline: p.outline.map((q) => ({ ...q, x: q.y, y: W - q.x })),
+    outline: loop(p.outline),
+    ...(p.holes ? { holes: p.holes.map(loop) } : {}),
     box: { x0: p.box.y0, x1: p.box.y1, y0: W - p.box.x1, y1: W - p.box.x0 },
   }));
 }
