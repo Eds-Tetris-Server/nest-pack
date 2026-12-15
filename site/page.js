@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 
 // #nest=<export> (the Link box in Nest's External tab) fills in the export and starts nesting. The address then goes
 // back to the plain page, so a reload or a bookmark does not carry the parts. #demo loads the demo, and stays; #watch
-// loads it with Watch it work open; #texas loads Rhode Islands in Texas, also with it open.
+// loads it with Watch it work open; #texas loads Rhode Islands in Texas, also with it open; #plates160, #laser and #6995 load those demos.
 function fromHash() {
   const hash = location.hash;
   if (hash === "#demo") { loadDemo(); return; }
@@ -15,6 +15,7 @@ function fromHash() {
   if (hash === "#texas") { loadTexas(); return; }
   if (hash === "#plates160") { loadDemo("demo-160.json"); return; }
   if (hash === "#laser") { loadDemo("demo-laser.json"); return; }
+  if (hash === "#6995") { loadDemo("demo-6995.json"); return; }
   if (!hash.startsWith("#nest=")) return;
   history.replaceState(null, "", location.pathname + location.search);
   let text = hash.slice("#nest=".length);
@@ -326,6 +327,9 @@ $("nestdemo").addEventListener("click", () => loadDemo());
 // keep-out where its used corner is); and those plus 11 more, two of each (342), on a 3000 × 1500 laser bed, 2 mm apart.
 $("nest160").addEventListener("click", () => loadDemo("demo-160.json"));
 $("nestlaser").addEventListener("click", () => loadDemo("demo-laser.json"));
+// Team 6995's elevator, by JB (published with their permission): a real job on 1 × 2 ft sheets, standing, so packed
+// along their long edge; its gear's teeth are splines.
+$("nest6995").addEventListener("click", () => loadDemo("demo-6995.json"));
 // How many Rhode Islands (the mainland) fit in Texas: one sheet, everything outside Texas a no-go zone, 1 mm = 1 km. 272 of them have
 // Texas's area. Outlines: US Census Bureau cartographic boundaries (1:500,000, 2023), drawn equal-area.
 function loadTexas() {

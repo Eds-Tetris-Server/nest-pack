@@ -275,7 +275,7 @@ async def steps(browser, url, export, seconds):
     yield "... with Watch it work open, Texas drawn in it", live is True
     await browser.js("(() => { document.getElementById('neststop').click(); document.getElementById('nestlive').open = false; return true; })()")
     # The plate demos: 171 plates round the first sheet's used corner, and those twice over on a laser bed (342; a first layout each).
-    for button, link, count in (("nest160", "#plates160", 171), ("nestlaser", "#laser", 342)):
+    for button, link, count in (("nest160", "#plates160", 171), ("nestlaser", "#laser", 342), ("nest6995", "#6995", 18)):
         await browser.go("about:blank")
         await browser.open_link(url + link)
         got = await wait_for(browser, CHECK, 180)
