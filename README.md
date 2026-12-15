@@ -79,8 +79,9 @@ library, the WebAssembly and the licences are inside it, and the sheet window (w
   less packed (bench/RESULTS.md).
   `engine-sparrow/build-wasm.sh` rebuilds `src/sparrow/` (Rust, wasm32-unknown-unknown, wasm-bindgen-cli 0.2.130).
 - **Common-line cutting** (the export's `settings.commonLine`; `commonline.js`, ported from Nestbolt, MIT): straight
-  outer edges of two parts that face each other exactly the distance apart are cut once, down the middle (`commonLines`
-  finds them: at least 10 mm long, within 0.01 mm). Every best then has its parts moved a little, one at a time, where
+  outer edges of two parts that face each other exactly the kerf apart (`settings.kerf`, else the distance) are cut once,
+  down the middle (`commonLines` finds them: at least 10 mm long, within 0.01 mm). With a kerf under the distance, parts
+  may be that close there and only there; the distance holds everywhere else. Every best then has its parts moved a little, one at a time, where
   that lines up more edges (`shareCuts`, Nestbolt's search: at most 1 % more material, never another sheet), and the DXF
   draws the shared cuts once on `COMMON`. On Nestbolt's 13 common-line development jobs (0.2 mm kerf, 60 s, one core,
   three seeds): median 14.5 % less cutting, against Nestbolt's 13.0 %, but more on only 4 of the 13 jobs (far more on

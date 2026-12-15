@@ -240,3 +240,57 @@ test("shareCuts turns a part half a turn in place when that puts a straight edge
   assert.ok(r.layout.placements.some((p) => p.angle === 180));
   near(commonLines(data, r.layout).saved, 50, 1e-3);
 });
+
+// ---------------------------------------------------------------- kerf (settings.kerf): shared cuts closer than the distance
+
+test("kerf: edges the kerf apart share a cut and may be closer than the distance; nowhere else", () => {
+  const data = job([rect("A", 40, 30)], 2, { kerf: 0.2 });
+  const two = (dx, dy = 0) => [{ id: "A", copy: 0, x: 10, y: 10, check: "A" }, { id: "A", copy: 1, x: 50 + dx, y: 10 + dy, check: "A" }];
+  // the kerf apart, facing, all along: one shared cut, and the layout is right
+  assert.deepEqual(checkLayout(data, two(0.2)).problems, []);
+  near(commonLines(data, two(0.2)).shared, 30);
+  for (const p of commonLines(data, two(0.2)).sheets[0].paths[0]) near(p.x, 50.1);
+  // closer than the kerf, or between the kerf and the distance (nothing shared): too close
+  assert.equal(checkLayout(data, two(0.1)).problems.length, 1);
+  assert.equal(checkLayout(data, two(1)).problems.length, 1);
+  // sharing only 5 mm (under MIN_SHARED): too close
+  assert.equal(checkLayout(data, two(0.2, 25)).problems.length, 1);
+  // sharing 20 mm, the rest of the edges offset: the corners near the cut are within the distance of it, so right
+  assert.deepEqual(checkLayout(data, two(0.2, 10)).problems, []);
+  // without commonLine the distance holds everywhere
+  const plain = job([rect("A", 40, 30)], 2, { kerf: 0.2, commonLine: false });
+  assert.equal(checkLayout(plain, two(0.2)).problems.length, 1);
+  // left out, the kerf is the distance (as before)
+  const old = job([rect("A", 40, 30)], 2);
+  assert.equal(checkLayout(old, two(0.2)).problems.length, 1);
+  assert.deepEqual(checkLayout(old, two(2)).problems, []);
+  near(commonLines(old, two(2)).shared, 30);
+});
+
+test("kerf: a third part's corner closer than the distance, away from the shared cut, is still too close", () => {
+  // A and B share their 30 mm sides; C comes within 1 mm of B's far end (no cut shared with it)
+  const data = job([rect("A", 40, 30), rect("C", 20, 20, { copies: 1 })], 2, { kerf: 0.2 });
+  const base = [{ id: "A", copy: 0, x: 10, y: 10, check: "A" }, { id: "A", copy: 1, x: 50.2, y: 10, check: "A" }];
+  assert.deepEqual(checkLayout(data, [...base, { id: "C", x: 92.2, y: 10, check: "C" }]).problems, []);
+  assert.equal(checkLayout(data, [...base, { id: "C", x: 91.2, y: 10, check: "C" }]).problems.length, 1);
+});
+
+test("kerf: shareCuts lines parts up the kerf apart, and the layout passes", () => {
+  const data = job([rect("A", 20, 30)], 2, { kerf: 0.2 });
+  const layout = { placements: [{ id: "A", copy: 0, x: 1, y: 1, check: "A" }, { id: "A", copy: 1, x: 24, y: 1, check: "A" }] };
+  const r = shareCuts(data, layout);
+  assert.ok(r.moves > 0);
+  assert.deepEqual(checkLayout(data, r.layout).problems, []);
+  const [a, b] = r.layout.placements;
+  near(Math.abs(b.x - a.x) - 20, 0.2, 0.003);
+  near(commonLines(data, r.layout).saved, 30, 1e-3);
+});
+
+test("kerf: must be a number of mm, 0 or more, and needs nest-layout 4", async () => {
+  const { parseExport } = await import("../src/format.js");
+  const text = (settings, format = FORMAT_ZONES) => JSON.stringify({ format, units: "mm", settings: { sheet: { width: 500, height: 300, margin: 1 }, distance: 2, ...settings }, parts: [rect("A", 40, 30)] });
+  assert.equal(parseExport(text({ commonLine: true, kerf: 0.2 })).error, undefined);
+  assert.match(parseExport(text({ kerf: -1 })).error, /kerf/);
+  assert.match(parseExport(text({ kerf: "0.2" })).error, /kerf/);
+  assert.match(parseExport(text({ kerf: 0.2 }, "nest-layout 3")).error, /need/);
+});

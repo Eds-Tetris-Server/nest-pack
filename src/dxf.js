@@ -4,7 +4,7 @@
 import { checkLayout } from "./check.js";
 import { splineAt } from "./format.js";
 import { zoneLoops } from "./zones.js";
-import { COLLINEAR, commonLines } from "./commonline.js";
+import { COLLINEAR, commonLines, kerfOf } from "./commonline.js";
 
 /**
  * Layers: what is cut on the outside of parts, what inside them (cut first), the shared cuts of common-line cutting (each
@@ -162,7 +162,7 @@ export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = tr
   };
 
   /**
-   * One loop with stretches of its straight pieces left out (common-line cutting at distance 0: they are cut once, on
+   * One loop with stretches of its straight pieces left out (common-line cutting at kerf 0: they are cut once, on
    * COMMON): what is left as open polylines and splines. removed[i]: piece i's stretches to leave out, as sorted [t0, t1]
    * from 0 (its start) to 1 (its end).
    */
@@ -233,10 +233,10 @@ export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = tr
     blockOf.set(key, name);
     return name;
   };
-  // (common-line cutting at distance 0, where the drawn lines are the tool's path: the shared stretches are cut once, on
+  // (common-line cutting at kerf 0, where the drawn lines are the tool's path: the shared stretches are cut once, on
   // COMMON, and left out of the parts' outsides)
   const lines = common ? commonLines(data, layout, check.placed) : null;
-  const toolPaths = lines && data.settings.distance === 0;
+  const toolPaths = lines && kerfOf(data) === 0;
   for (const place of placements) {
     const part = parts.get(place.id);
     if (!part) throw new Error(`The layout names a part the export doesn't have: ${place.id}`);
@@ -274,7 +274,7 @@ export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = tr
 }
 
 /**
- * Where a placed outline's straight pieces lie on shared cuts (common-line cutting at distance 0, so the cuts run on the
+ * Where a placed outline's straight pieces lie on shared cuts (common-line cutting at kerf 0, so the cuts run on the
  * parts' own edges): for each piece of the loop (flat triples, placed by `at`), its stretches on `paths` as sorted
  * [t0, t1], 0 at its start and 1 at its end. Stretches less than COLLINEAR apart are one, and what is left of a piece
  * shorter than that goes too, so no sliver is cut on its own.

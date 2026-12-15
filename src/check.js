@@ -5,6 +5,7 @@
 // A loop here is a list of points {x, y, b}: each starts a piece to the next one (the last back to the first). b is the
 // bulge: 0 straight, else an arc, b = tan(sweep / 4), positive counterclockwise.
 
+import { closeOnlyAtCuts, kerfOf } from "./commonline.js";
 import { angleAllowed, mirrorLoop, partLoops } from "./format.js";
 import { zoneArea, zonesOn } from "./zones.js";
 import { isTall, turnData, placedTurned } from "./turn.js";
@@ -400,6 +401,7 @@ export function checkLayout(data, layout, minGap) {
   const d = minGap === undefined ? data.settings.distance : minGap;
   // closer than they may be: by the gap between them, or at a distance of 0 (where touching is fine) by overlapping
   const tooClose = (A, B, g) => (d > TOL ? g < d - TOL : g === 0 && overlaps(A, B));
+  const common = data.settings.commonLine === true && minGap === undefined, kerf = kerfOf(data);
   const zones = new Map((data.settings.keepOut || []).map((z) => {
     const { outline, holes } = partLoops(z, "dense");
     return [z, { outline, holes }];
@@ -421,7 +423,8 @@ export function checkLayout(data, layout, minGap) {
       if (A.sheet !== B.sheet) continue;
       if (A.box.x0 > B.box.x1 + d || B.box.x0 > A.box.x1 + d || A.box.y0 > B.box.y1 + d || B.box.y0 > A.box.y1 + d) continue;
       const g = gap(A, B);
-      if (tooClose(A, B, g)) {
+      // (common-line cutting: closer than the distance where, and only where, the two share a cut the kerf wide)
+      if (tooClose(A, B, g) && !(common && closeOnlyAtCuts(A, B, g, d, kerf))) {
         problems.push(g === 0
           ? `"${A.id}" copy ${A.copy} overlaps "${B.id}" copy ${B.copy}.`
           : `"${A.id}" copy ${A.copy} is ${g.toFixed(3)} mm from "${B.id}" copy ${B.copy}, closer than ${d} mm.`);

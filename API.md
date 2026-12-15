@@ -172,7 +172,7 @@ Sizes are in mm by `viewBox`, so the picture fills its container. Style it yours
 `commonLines(data, layout, placed?)` → `{ sheets: [{ sheet, paths, shared, total, saved }], shared, total, saved, fraction }`
 
 Common-line cutting ([`settings.commonLine`](FORMAT.md#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4)): the
-cuts two parts share in a layout, the export's `distance` being the cut's width. `paths` are the shared cuts, each a list of
+cuts two parts share in a layout, the export's `kerf` (else its `distance`) being the cut's width. `paths` are the shared cuts, each a list of
 `{ x, y }` down the middle between the two parts, in the sheet's frame. `total` (mm) is every outline and hole, cut on its own;
 `saved` how much less there is to cut when each shared stretch is cut once; `fraction` = saved / total. `placed`, from
 `checkLayout`, if you have it. Works on any layout, whatever made it.
@@ -199,7 +199,7 @@ it on layer `0`, turned by its angle and moved: one object per copy in a CAD pro
 | --- | --- |
 | `CUT-OUTSIDE` (`outside`) | The parts' outlines. |
 | `CUT-INSIDE` (`inside`) | Their holes: cut these first. |
-| `COMMON` (`common`) | With `settings.commonLine` (or the `common` option): the shared cuts, each once, down the middle between two parts, where the tool's middle goes. With a distance, `CUT-OUTSIDE` keeps every outline whole: in CAM, cut `COMMON` with no tool compensation instead of those stretches of the outlines. With distance 0 (the drawn lines are the tool's path), those stretches are left out of `CUT-OUTSIDE` (such a copy is written out, not as an `INSERT`, in open pieces), so the file is cut as it is. |
+| `COMMON` (`common`) | With `settings.commonLine` (or the `common` option): the shared cuts, each once, down the middle between two parts, where the tool's middle goes. With a kerf (`settings.kerf`, else the distance), `CUT-OUTSIDE` keeps every outline whole: in CAM, cut `COMMON` with no tool compensation instead of those stretches of the outlines. With kerf 0 (the drawn lines are the tool's path), those stretches are left out of `CUT-OUTSIDE` (such a copy is written out, not as an `INSERT`, in open pieces), so the file is cut as it is. |
 | `SHEET` | Each sheet's edges (`frame`), to see where a sheet starts and ends: don't cut it. |
 | `NO-GO`, `LABEL` | Only with the options below, for looking at: don't cut them. |
 

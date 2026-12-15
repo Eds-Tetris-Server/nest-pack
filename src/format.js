@@ -6,7 +6,7 @@
 // counterclockwise), or a B-spline { degree, knots (0..1), points [x, y, ...], weights?, periodic? }.
 
 export const FORMAT = "nest-layout 3";
-/** FORMAT plus no-go zones (settings.keepOut), a limit on the sheets (settings.maxSheets), parts in holes (settings.partsInHoles) and common-line cutting (settings.commonLine). All are read. */
+/** FORMAT plus no-go zones (settings.keepOut), a limit on the sheets (settings.maxSheets), parts in holes (settings.partsInHoles) and common-line cutting (settings.commonLine, settings.kerf). All are read. */
 export const FORMAT_ZONES = "nest-layout 4";
 export const MAX_COPIES = 1000;
 /** mm: how far a spline's ends may be from the points it runs between. */
@@ -343,14 +343,15 @@ export function angleAllowed(part, angle) {
 
 /** What is wrong with an export's no-go zones, sheet limit, parts in holes and common-line cutting (nest-layout 4 only), or null. */
 function zoneProblem(d) {
-  const { keepOut, maxSheets, partsInHoles, commonLine } = d.settings;
+  const { keepOut, maxSheets, partsInHoles, commonLine, kerf } = d.settings;
   if (d.format === FORMAT) {
     // (read as if they weren't there, parts would land on them)
-    return keepOut === undefined && maxSheets === undefined && partsInHoles === undefined && commonLine === undefined ? null :
+    return keepOut === undefined && maxSheets === undefined && partsInHoles === undefined && commonLine === undefined && kerf === undefined ? null :
       `No-go zones, a sheet limit, parts in holes and common-line cutting need "${FORMAT_ZONES}".`;
   }
   if (partsInHoles !== undefined && typeof partsInHoles !== "boolean") return "Parts in holes must be true or false.";
   if (commonLine !== undefined && typeof commonLine !== "boolean") return "Common-line cutting must be true or false.";
+  if (kerf !== undefined && !(typeof kerf === "number" && Number.isFinite(kerf) && kerf >= 0)) return "The kerf must be a number of mm, 0 or more.";
   if (maxSheets !== undefined && !(Number.isInteger(maxSheets) && maxSheets > 0)) return "The number of sheets is not right.";
   if (keepOut === undefined) return null;
   if (!Array.isArray(keepOut)) return "The no-go zones are not a list.";

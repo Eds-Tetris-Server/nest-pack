@@ -30,28 +30,25 @@ function fromHash() {
 }
 addEventListener("hashchange", fromHash);
 
-// Parts in holes and common-line cutting are the export's (settings.partsInHoles, settings.commonLine): each box shows what
-// an export says when it is pasted or loaded, and what the box says is what gets packed; set otherwise than the export
-// says, it reads "(override)".
-const BOXES = [{ key: "partsInHoles", box: "nestholes" }, { key: "commonLine", box: "nestcommon" }];
+// Parts in holes is the export's (settings.partsInHoles): the box shows what an export says when it is pasted or loaded,
+// and what the box says is what gets packed; set otherwise than the export says, it reads "(override)".
+// (Common-line cutting and its kerf are only the export's: the page runs the job as it is.)
+let holesSaid;
 function holesFromExport(text) {
-  let settings = {};
+  holesSaid = undefined;
   try {
-    settings = JSON.parse(text)?.settings || {};
+    const said = JSON.parse(text)?.settings?.partsInHoles;
+    if (typeof said === "boolean") $("nestholes").checked = holesSaid = said;
   } catch {
     // (not JSON: parseExport says so when it nests)
-  }
-  for (const b of BOXES) {
-    b.said = typeof settings[b.key] === "boolean" ? settings[b.key] : undefined;
-    if (b.said !== undefined) $(b.box).checked = b.said;
   }
   holesMark();
 }
 function holesMark() {
-  for (const b of BOXES) $(`${b.box}override`).hidden = b.said === undefined || $(b.box).checked === b.said;
+  $("nestholesoverride").hidden = holesSaid === undefined || $("nestholes").checked === holesSaid;
 }
 $("nestin").addEventListener("input", () => holesFromExport($("nestin").value));
-for (const b of BOXES) $(b.box).addEventListener("change", holesMark);
+$("nestholes").addEventListener("change", holesMark);
 
 // ---------------------------------------------------------------- nesting
 
@@ -232,11 +229,10 @@ function start() {
   $("nestproblem").hidden = true;
   const text = $("nestin").value.trim();
   let parsed = parseExport(text);
-  // (the boxes' answers go in the export as its settings.partsInHoles and settings.commonLine; a "nest-layout 3" export,
-  // which can't carry them, is read as 4, which differs from 3 only by the settings it adds)
+  // (the box's answer goes in the export as its settings.partsInHoles; a "nest-layout 3" export, which can't carry it,
+  // is read as 4, which differs from 3 only by the settings it adds)
   if (!parsed.error) {
-    parsed = parseExport({ ...parsed.data, format: "nest-layout 4",
-      settings: { ...parsed.data.settings, partsInHoles: $("nestholes").checked, commonLine: $("nestcommon").checked } });
+    parsed = parseExport({ ...parsed.data, format: "nest-layout 4", settings: { ...parsed.data.settings, partsInHoles: $("nestholes").checked } });
   }
   if (parsed.error && cutOff(text)) parsed.error = cutOffMessage(text);
   if (!parsed.error && !canWatch() && (parsed.data.settings.keepOut?.length || parsed.data.settings.maxSheets)) {

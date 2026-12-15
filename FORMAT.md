@@ -32,7 +32,7 @@ This file is all you need to write either side. "Must" is a rule the other side 
 
 | Field | | |
 | --- | --- | --- |
-| `format` | required | `"nest-layout 4"`. Older features write `"nest-layout 3"`, which has no [`keepOut`, `maxSheets`, `partsInHoles` or `commonLine`](#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4). |
+| `format` | required | `"nest-layout 4"`. Older features write `"nest-layout 3"`, which has no [`keepOut`, `maxSheets`, `partsInHoles`, `commonLine` or `kerf`](#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4). |
 | `units` | required | `"mm"`, always. |
 | `settings.sheet` | required | `{ "width", "height", "margin" }`. Every sheet is this size. Width and height over 0, margin 0 or more and less than half of each. |
 | `settings.distance` | required | The smallest gap between two parts, 0 or more. |
@@ -57,7 +57,7 @@ The export holds the shapes **as they are**: no spacing added, no curves turned 
 flattening curves are the layout tool's job.
 
 **Reading versions:** refuse a `format` you don't know, and say which ones you read. Never read a newer one as an older
-one: you would miss rules, such as no-go zones. A `nest-layout 3` with `keepOut`, `maxSheets`, `partsInHoles` or `commonLine` in it, even empty, is a
+one: you would miss rules, such as no-go zones. A `nest-layout 3` with `keepOut`, `maxSheets`, `partsInHoles`, `commonLine` or `kerf` in it, even empty, is a
 mistake: refuse it. Apart from those four settings, 3 and 4 are read the same way.
 
 **Limits.** nest-pack reads at most 1000 copies in one export, all parts together, splines of degree 1 to 25, and zones on sheets 0 to 999. Other
@@ -174,15 +174,22 @@ or left out, asks it not to try. A layout with parts in holes is right either wa
 so a tool that can't fill holes may ignore it.
 
 **`settings.commonLine`**: `true` or `false`. `true` asks for **common-line cutting**: where two parts' straight outer edges
-face each other exactly `distance` apart, one pass of a tool `distance` wide, down the middle, cuts both. `distance` is that
-tool's width (the kerf); with `distance` 0, the drawn lines are the tool's path and edges that touch are cut once. The layout
-tool lines such edges up where that costs (almost) no material. `false`, or left out: it doesn't try. The layout and its rules
-are the same either way, so a tool that can't do it may ignore it.
+face each other exactly `kerf` apart, one pass of a tool `kerf` wide, down the middle, cuts both. The layout tool lines such
+edges up where that costs (almost) no material. `false`, or left out: it doesn't try, and the layout's rules are the usual
+ones, so a tool that can't do it may ignore it.
+
+**`settings.kerf`**: mm, 0 or more: the width of the cut common-line cutting shares. Left out, it is `distance`. With `kerf` 0,
+the drawn lines are the tool's path and edges that touch are cut once. Read only with `commonLine` `true`.
+
+With `commonLine` `true` and a `kerf` under `distance`, two parts may be closer than `distance` where they share a cut, and only
+there: they are at least `kerf` apart (at `kerf` 0, touching but not overlapping), share a cut, and every point of either that
+is closer than `distance` to the other lies within `distance` of a stretch they share. Everywhere else, and from no-go zones,
+`distance` holds as always. (So a laser can keep 2 mm between parts for the heat and still cut shared edges once, 0.2 mm apart.)
 
 What counts as shared (nest-pack's `commonLines`, after Nestbolt's): two straight outer edges of two parts on one sheet, facing,
-that overlap by at least 10 mm, their middle lines (each edge moved out by `distance / 2`) at most 0.01 mm apart. Arcs, splines,
+that overlap by at least 10 mm, their middle lines (each edge moved out by `kerf / 2`) at most 0.01 mm apart. Arcs, splines,
 holes and the sheet's edges never share. A tool that writes the cuts (nest-pack's DXF) draws each shared stretch once, on its
-middle line; at distance 0 it also leaves those stretches out of the parts' outlines, so nothing is cut twice.
+middle line; at `kerf` 0 it also leaves those stretches out of the parts' outlines, so nothing is cut twice.
 
 ## The layout
 

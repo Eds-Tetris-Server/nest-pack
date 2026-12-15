@@ -1,16 +1,20 @@
-// Common-line cutting (the export's settings.commonLine): straight outer edges of two parts that lie exactly the
-// distance apart, facing each other, are cut once, by one pass of a tool as wide as the distance, down the middle.
+// Common-line cutting (the export's settings.commonLine): straight outer edges of two parts that lie exactly the kerf
+// apart (settings.kerf, else the distance), facing each other, are cut once, by one pass of a tool as wide as the kerf,
+// down the middle. Parts may be closer than the distance there, and only there (closeOnlyAtCuts).
 // This file finds those shared cuts in a layout and measures what they save. Ported from Nestbolt's common_line.rs
 // and chains.rs (MIT, Artem and Nestbolt contributors; THIRD-PARTY.md), on nest-pack's exact loops.
 //
 // Only straight pieces of outlines share: never arcs or splines (a spline drawn as a straight line does, on its dense
 // polygon, which is within 0.001 mm of it), holes or the sheet's edges. Two edges share where they overlap by at least
-// MIN_SHARED mm and their middle lines (each edge moved out by half the distance) are within COLLINEAR mm of each other.
+// MIN_SHARED mm and their middle lines (each edge moved out by half the kerf) are within COLLINEAR mm of each other.
 
 import { gap, overlaps, placeLayout } from "./check.js";
 import { isTall } from "./turn.js";
 import { angleAllowed, partLoops } from "./format.js";
 import { zonesOn } from "./zones.js";
+
+/** The width of the cut that common-line cutting shares (mm): settings.kerf, or the distance when it is left out. */
+export const kerfOf = (data) => (data.settings.kerf === undefined ? data.settings.distance : data.settings.kerf);
 
 /** mm: how far apart the two edges' middle lines may be. */
 export const COLLINEAR = 0.01;
@@ -255,13 +259,13 @@ function sheetCuts(items, parts, owners) {
 const holesLength = (item) => item.holes.reduce((s, h) => s + pieceLengths(h).reduce((x, y) => x + y, 0), 0);
 
 /**
- * The shared cuts of a layout (the export's distance is the cut's width): { sheets: [{ sheet, paths (the cuts, as
+ * The shared cuts of a layout (kerfOf: the cut's width): { sheets: [{ sheet, paths (the cuts, as
  * lists of points down the middle), shared, total, saved }], shared, total, saved, fraction }. `total` is every
  * outline's and hole's length; `saved` what cutting the shared stretches once, instead of each part's edge on its own,
  * leaves out. `placed`: the layout's copies as checkLayout places them, if already at hand.
  */
 export function commonLines(data, layout, placed = placeLayout(data, layout)) {
-  const d = data.settings.distance;
+  const d = kerfOf(data);
   // (a stable order: the same layout listed in another order gives the same cuts)
   const order = placed.map((p, i) => i).sort((i, j) => (placed[i].id < placed[j].id ? -1 : placed[i].id > placed[j].id ? 1 : placed[i].copy - placed[j].copy));
   const items = order.map((i) => placed[i]);
@@ -273,6 +277,112 @@ export function commonLines(data, layout, placed = placeLayout(data, layout)) {
   const sum = (k) => sheets.reduce((s, x) => s + x[k], 0);
   const total = sum("total"), saved = sum("saved");
   return { sheets, shared: sum("shared"), total, saved, fraction: total > 0 ? saved / total : 0 };
+}
+
+// ---------------------------------------------------------------- closer than the distance, at a shared cut
+
+/** mm: what the kerf rule leaves for rounding (closeOnlyAtCuts measures on outlines with arcs as short lines). */
+const KERF_TOL = 0.001;
+
+// (a placed loop as a closed list of points, arcs as lines no more than `sag` from them)
+function flatten(loop, sag = 1e-4) {
+  const pts = [];
+  for (let i = 0; i < loop.length; i++) {
+    const p = loop[i], q = loop[(i + 1) % loop.length];
+    pts.push({ x: p.x, y: p.y });
+    if (!p.b) continue;
+    const sweep = 4 * Math.atan(p.b), c = dist(p, q);
+    if (c < EPS) continue;
+    const r = c / (2 * Math.abs(Math.sin(sweep / 2))), u = mul(sub(q, p), 1 / c), left = { x: -u.y, y: u.x };
+    const centre = add(mul(add(p, q), 0.5), mul(left, (c * (1 - p.b * p.b)) / (4 * p.b)));
+    const a0 = Math.atan2(p.y - centre.y, p.x - centre.x);
+    const n = Math.max(1, Math.ceil(Math.abs(sweep) / (2 * Math.acos(Math.max(-1, 1 - sag / r)))));
+    for (let k = 1; k < n; k++) {
+      const a = a0 + (sweep * k) / n;
+      pts.push({ x: centre.x + r * Math.cos(a), y: centre.y + r * Math.sin(a) });
+    }
+  }
+  return pts;
+}
+
+const segments = (item) => [item.outline, ...item.holes].flatMap((loop) => {
+  const pts = flatten(loop);
+  return pts.map((p, i) => [p, pts[(i + 1) % pts.length]]);
+});
+
+function pointSeg(p, [a, b]) {
+  const ab = sub(b, a), len = dot(ab, ab), t = len > 0 ? Math.min(1, Math.max(0, dot(sub(p, a), ab) / len)) : 0;
+  return dist(p, add(a, mul(ab, t)));
+}
+
+function segSeg(s, t) {
+  const [a, b] = s, [c, e] = t, r = sub(b, a), q = sub(e, c), den = cross(r, q);
+  if (Math.abs(den) > 1e-15) {
+    const w = sub(c, a), u = cross(w, q) / den, v = cross(w, r) / den;
+    if (u >= 0 && u <= 1 && v >= 0 && v <= 1) return 0;
+  }
+  return Math.min(pointSeg(a, t), pointSeg(b, t), pointSeg(c, s), pointSeg(e, s));
+}
+
+// (the stretch [t0, t1] of segment s, 0 to 1, that lies within r of segment c, or null: the distance to a segment is
+// convex along a line, so that is one stretch)
+function within(s, c, r) {
+  const f = (t) => pointSeg(add(s[0], mul(sub(s[1], s[0]), t)), c);
+  let lo = 0, hi = 1;
+  for (let k = 0; k < 60; k++) {
+    const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+    if (f(m1) <= f(m2)) hi = m2; else lo = m1;
+  }
+  const best = (lo + hi) / 2;
+  if (f(best) > r) return null;
+  const edge = (from, to) => {
+    if (f(to) <= r) return to;
+    for (let k = 0; k < 50; k++) { const m = (from + to) / 2; if (f(m) <= r) from = m; else to = m; }
+    return from;
+  };
+  return [edge(best, 0), edge(best, 1)];
+}
+
+/**
+ * Whether two placed parts (as checkLayout places them) that are `g` apart, closer than the distance `d`, may be that
+ * close because they share a cut (common-line cutting, kerf `k`): they are at least the kerf apart (touching, not
+ * overlapping, at kerf 0), share a cut (straight facing edges the kerf apart, over at least MIN_SHARED mm), and every
+ * point of either closer than `d` to the other lies within `d` of a stretch they share.
+ */
+export function closeOnlyAtCuts(A, B, g, d, k) {
+  if (!(k < d - KERF_TOL) || g < k - KERF_TOL || (k <= KERF_TOL && overlaps(A, B))) return false;
+  const ea = outlineEdges(A.outline, 0, k / 2).edges.filter((e) => e.length + EPS >= MIN_SHARED);
+  const eb = outlineEdges(B.outline, 1, k / 2).edges.filter((e) => e.length + EPS >= MIN_SHARED);
+  const onA = [], onB = [];
+  for (const a of ea) for (const b of eb) {
+    const s = matchEdges(a, b);
+    if (!s) continue;
+    // (the cut is on the middle line; the two parts' own edges half the kerf to either side of it)
+    const h = mul(a.n, k / 2);
+    onA.push([sub(s.from, h), sub(s.to, h)]);
+    onB.push([add(s.from, h), add(s.to, h)]);
+  }
+  if (!onA.length) return false;
+  const clearOf = (P, cuts, Q) => {
+    const qs = segments(Q), box = Q.box;
+    for (const s of segments(P)) {
+      const sx0 = Math.min(s[0].x, s[1].x), sx1 = Math.max(s[0].x, s[1].x), sy0 = Math.min(s[0].y, s[1].y), sy1 = Math.max(s[0].y, s[1].y);
+      if (sx0 > box.x1 + d || sx1 < box.x0 - d || sy0 > box.y1 + d || sy1 < box.y0 - d) continue;
+      // (the pieces of s farther than d from every shared stretch)
+      let parts = [[0, 1]];
+      for (const c of cuts) {
+        const w = within(s, c, d);
+        if (!w) continue;
+        parts = parts.flatMap(([t0, t1]) => [[t0, Math.min(t1, w[0])], [Math.max(t0, w[1]), t1]]).filter(([t0, t1]) => t1 - t0 > 1e-9);
+      }
+      for (const [t0, t1] of parts) {
+        const piece = [add(s[0], mul(sub(s[1], s[0]), t0)), add(s[0], mul(sub(s[1], s[0]), t1))];
+        for (const q of qs) if (segSeg(piece, q) < d - KERF_TOL) return false;
+      }
+    }
+    return true;
+  };
+  return clearOf(A, onA, B) && clearOf(B, onB, A);
 }
 
 // ---------------------------------------------------------------- lining parts up
@@ -301,8 +411,8 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
   const placements = Array.isArray(layout) ? layout : layout.placements;
   const items = placeLayout(data, placements);
   if (items.length !== placements.length || !items.length) return { layout, moves: 0, saved: 0, total: 0, done: true };
-  const d = data.settings.distance, { width: W, height: H, margin: m } = data.settings.sheet, TOL = 1e-6;
-  const parts = placedEdges(items, d);
+  const d = data.settings.distance, k = kerfOf(data), { width: W, height: H, margin: m } = data.settings.sheet, TOL = 1e-6;
+  const parts = placedEdges(items, k);
   items.forEach((item, i) => { parts[i].holes = holesLength(item); });
   // (the material used, in sheets: lastSheetUse's sheet + used, from the boxes alone; a sheet taller than wide is
   // filled along its height)
@@ -334,7 +444,8 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
       if (j === i) continue;
       const o = items[j], c = o.box;
       if (b.x0 > c.x1 + d || c.x0 > b.x1 + d || b.y0 > c.y1 + d || c.y0 > b.y1 + d) continue;
-      if (close(o, gap(item, o, d + 1))) return false;
+      const g = gap(item, o, d + 1);
+      if (close(o, g) && !closeOnlyAtCuts(item, o, g, d, k)) return false;
     }
     for (const z of zonesOf(item.sheet)) if (close(z, gap(item, z, d + 1))) return false;
     return true;
@@ -372,7 +483,7 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
     const placement = { ...pl, angle: ((angle % 360) + 360) % 360, x: round3(b.x0 + b.x1 - pl.x), y: round3(b.y0 + b.y1 - pl.y) };
     const [it] = placeLayout(data, [placement]);
     if (!it) return null;
-    const { edges } = outlineEdges(it.outline, i, d / 2);
+    const { edges } = outlineEdges(it.outline, i, k / 2);
     return { placement, item: it, edges: edges.filter((e) => e.length + EPS >= MIN_SHARED) };
   };
   const n = items.length;
