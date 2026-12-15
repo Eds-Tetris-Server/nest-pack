@@ -749,3 +749,46 @@ Three things it does that this branch's window does not:
 - it **pulls the next frozen sheet in** once one has been eliminated.
 
 Nestbolt is MIT (github.com/skulitom/Nestbolt); nothing of its code is used here, only its published behaviour.
+
+## Common-line cutting against Nestbolt (2026-12-15, branch common-line)
+
+Nestbolt's 13 common-line development jobs (from its `h6-material-development` archives: 5 synthetic, 6 box and 2
+mechanical jobs, 0.2 mm kerf), converted to nest-layout 4 exports with `commonLine: true`. Both tools on one thread for
+60 s, seeds 1 to 3, every layout checked (no overlaps, nothing missing) and scored by one script
+(`nest-pack-data/bench/common-line/score.mjs`): cutting saved = outline length less the union of the shared lines, the
+way Nestbolt reports it (it matches Nestbolt's own figure on c-rect-equal exactly, 2512.75 mm of 8400). nest-pack is
+run as a host runs it: `pack()` with its search on every best, and only bests reached within the 60 s count. Nestbolt:
+`nest --common-line --kerf 0.2 --common-line-bonus`.
+
+Per-job medians of three seeds, parts in holes off for both:
+
+| job | nest-pack saved | Nestbolt saved | material, nest-pack against Nestbolt |
+|---|---:|---:|---:|
+| c-bracket-l | 26.1 % | 26.7 % | +1.50 % |
+| c-bracket-mixed | 22.9 % | 21.8 % | +1.98 % |
+| c-bracket-u | 19.9 % | 20.9 % | 0.00 % |
+| c-rect-equal | 31.2 % | 38.8 % | +0.01 % |
+| c-rect-mixed | 30.6 % | 33.1 % | +0.01 % |
+| m-box-batch-500 | 7.7 % | 13.1 % | +0.41 % |
+| m-box-desktop | 4.7 % | 5.1 % | +0.18 % |
+| m-box-long | 9.2 % | 13.0 % | +0.10 % |
+| m-box-mini | 6.9 % | 7.9 % | +0.33 % |
+| m-box-storage | 12.2 % | 13.0 % | +0.04 % |
+| m-box-tool | 6.1 % | 6.1 % | +2.66 % |
+| m-mechanical-large-plates | 14.5 % | 10.1 % | +0.23 % |
+| m-mechanical-panel-hardware | 14.8 % | 5.4 % | +0.58 % |
+| **median** | **14.5 %** | **13.0 %** | **+0.23 %** |
+
+nest-pack saves more on 4 of the 13 jobs; the median lead is the two mechanical jobs. Behind on the box and rectangle
+jobs: Nestbolt's own packing already lays box panels plain side to plain side (its bounding-rectangle start), so its
+search starts from more lined-up edges. Where nest-pack uses more than 1 % more material (c-bracket-l,
+c-bracket-mixed, m-box-tool) the search is not the cause (it allows at most 1 %): the packing itself is behind.
+
+With parts in holes for both (`partsInHoles: true`; Nestbolt `--common-line-part-in-hole`): median 12.9 % against
+13.1 %, nest-pack ahead on 2 of 13, material +0.35 % at the median. Read it with care: Nestbolt's results move
+between runs with the same flags (c-rect-mixed, which has no holes, 32 to 41 % saved over six runs), so job by job
+the two arms differ by about as much as runs do.
+
+Raising the search's reach by packing 0.008 mm tighter (the engine's extra 0.01 mm clearance cut to 0.002 mm when
+`commonLine` is on) was tried at 30 s on two seeds and dropped: no gain beyond seed spread, slightly more material on
+three jobs.
