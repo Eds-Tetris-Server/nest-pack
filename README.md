@@ -55,8 +55,7 @@ page always runs this version of nest-pack.
   holding the part; jagua-rs grows each by half the distance (plus 5 µm). Parts are read in once per worker, so later
   passes are quick (on 160 robot plates: about 6 s to read them in, 0.3 s for a quick pass). Parts without a grain are
   tried at quarter turns from where their box is smallest, whatever angle they are drawn at (on 171 robot plates turned
-  at random: 11 sheets at 64 % from their drawn angle, 10 at 71 % from the smallest box, as many as the plates drawn
-  square), and every fourth pass in 45° steps from there; a part whose box fits the sheet at none of those also gets the
+  at random: 11 sheets at 64 % from their drawn angle, 10 at 70 % from the smallest box, against 71 % as exported), and every fourth pass in 45° steps from there; a part whose box fits the sheet at none of those also gets the
   angle where it fits best (solved, not swept), in every pass, so a plate that only fits on the slant still goes on.
 - **Parts in holes** (sparrow engine; the export's `settings.partsInHoles`, the engine's `pack(data, { fillHoles: true })`): before
   packing, the holes a part could go in are filled (`holesPlan`, the engine's `fill`; on a helper, alone, as passes

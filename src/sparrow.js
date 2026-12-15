@@ -123,8 +123,8 @@ function anglesFor(part, step) {
  * Where a part without a grain lies before its quarter turns: { angle (degrees, 0 to 90), w, h }, its outline's
  * smallest box. A part's angle in its Part Studio says nothing about how it packs best: every part of 171 robot plates
  * turned at random packed on 11 sheets at 64 %, the same turned to their smallest boxes on 10 at 71 % (as exported: 10,
- * 71 %), and the quarter turns of both angles together on 10 at 69 % (more angles, fewer tries). A part drawn square
- * keeps 0 (its box is the smallest, to a hair). A box is never made squarer, only smaller: a roundish part is drawn
+ * 71 %; turned here, by this function: 10 at 70 %), and the quarter turns of both angles together on 10 at 69 % (more
+ * angles, fewer tries). A part drawn square keeps 0 (its box is the smallest, to a hair). A box is never made squarer, only smaller: a roundish part is drawn
  * at its longest for a reason (the turret plates, 800 x 496, would go to 634 x 608, and the 171 plates on 3000 x 1500
  * packed 0.7 points worse turned so). Where the smallest box fits no quarter turn, `slant` still finds room.
  */
