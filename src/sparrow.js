@@ -1,7 +1,7 @@
 // The sparrow engine: sheets filled one by one with sparrow's placement search and separator (engine-sparrow/, built
 // to WebAssembly by engine-sparrow/build-wasm.sh into src/sparrow/). A first pass gives a whole layout within seconds;
 // passes with other seeds and more effort follow, on the helper workers when there are any, and the best one is kept.
-import { partLoops, allowedAngles } from "./format.js";
+import { partLoops, allowedAngles, COARSE } from "./format.js";
 import { checkLayout, lastSheetUse, placeLayout } from "./check.js";
 import { initSync, solve_json, solve_json_watch, fill_json, fill_json_watch } from "./sparrow/glue.js";
 import { WASM } from "./sparrow/wasm.js";
@@ -108,17 +108,59 @@ function zoneRequest(data) {
 }
 
 /**
- * The angles a part is tried at: its grain's, else quarter turns, or every `step` degrees when given; and a part without a
- * grain that only fits the sheet on the slant also gets the angle it fits best at (`slant`).
+ * The angles a part is tried at: its grain's; else quarter turns from where its box is smallest (`squared`), or every
+ * `step` degrees from there when given; and a part without a grain that only fits the sheet on the slant also gets the
+ * angle it fits best at (`slant`).
  */
 function anglesFor(part, step) {
   if (part.angles) return allowedAngles(part);
-  const base = step ? Array.from({ length: Math.round(360 / step) }, (_, i) => i * step) : allowedAngles(part);
+  const from = squared(part).angle;
+  const base = Array.from({ length: step ? Math.round(360 / step) : 4 }, (_, i) => (from + i * (step || 90)) % 360);
   return [...base, ...(slanted.get(part) || [])];
 }
 
 /**
- * A part without a grain whose box fits no quarter turn inside the sheet's margin may still fit turned: the angle
+ * Where a part without a grain lies before its quarter turns: { angle (degrees, 0 to 90), w, h }, its outline's
+ * smallest box. A part's angle in its Part Studio says nothing about how it packs best: every part of 171 robot plates
+ * turned at random packed on 11 sheets at 64 %, the same turned to their smallest boxes on 10 at 71 % (as exported: 10,
+ * 71 %), and the quarter turns of both angles together on 10 at 69 % (more angles, fewer tries). A part drawn square
+ * keeps 0 (its box is the smallest, to a hair). Where the smallest box fits no quarter turn, `slant` still finds room.
+ */
+const squaredOf = new WeakMap();
+function squared(part) {
+  if (squaredOf.has(part)) return squaredOf.get(part);
+  const pts = hull(holding(partLoops(part, "coarse").outline, HOLD));
+  const boxAt = (t) => {
+    const c = Math.cos(t), s = Math.sin(t);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of pts) {
+      const x = p.x * c - p.y * s, y = p.x * s + p.y * c;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    return { w: x1 - x0, h: y1 - y0 };
+  };
+  // (at 0 the export's own exact box, w and h; turned boxes are compared with the hull's at 0, which holds the part
+  // by as much)
+  const flat = pts.length ? boxAt(0) : { w: 0, h: 0 };
+  // (the hull lies up to ROUGH outside the part, so each box side is that unsure: a turn must win by more)
+  const spare = 4 * ROUGH * (flat.w + flat.h);
+  let best = { angle: 0, w: part.w, h: part.h }, area = flat.w * flat.h - spare;
+  // (the smallest box has one side along a hull edge)
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const t = ((-Math.atan2(b.y - a.y, b.x - a.x)) % (Math.PI / 2) + Math.PI / 2) % (Math.PI / 2);
+    const box = boxAt(t);
+    if (box.w * box.h < area) { best = { angle: (t * 180) / Math.PI, ...box }; area = box.w * box.h; }
+  }
+  squaredOf.set(part, best);
+  return best;
+}
+/** mm the packing polygon's hull may lie outside the part (its tolerance, then held by HOLD twice): round parts, a hair
+ * smaller at some facet angles, stay as they are, while a 423 mm bar drawn 0.2° off (0.74 mm wider per 0.1°) turns. */
+const ROUGH = COARSE + 2 * HOLD;
+
+/**
+ * A part without a grain whose box (`squared`) fits no quarter turn inside the sheet's margin may still fit turned: the angle
  * where its outline's box leaves the most room, and that turned over end for end. Worked out once per part and sheet.
  *
  * The angle is solved, not sampled. A box only ever touches the outline's convex hull, and the hull's touching corner
@@ -184,7 +226,8 @@ function slant(part, sheet) {
   if (part.angles || slanted.has(part)) return;
   const W = sheet.width - 2 * sheet.margin, H = sheet.height - 2 * sheet.margin;
   const fits = (w, h) => w <= W + 1e-6 && h <= H + 1e-6;
-  if (fits(part.w, part.h) || fits(part.h, part.w)) return slanted.set(part, []);
+  const box = squared(part);
+  if (fits(box.w, box.h) || fits(box.h, box.w)) return slanted.set(part, []);
   const pts = hull(holding(partLoops(part, "coarse").outline, HOLD));
   if (!pts.length) return slanted.set(part, []);
 
