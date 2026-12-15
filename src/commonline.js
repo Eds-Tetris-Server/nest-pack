@@ -7,7 +7,8 @@
 // polygon, which is within 0.001 mm of it), holes or the sheet's edges. Two edges share where they overlap by at least
 // MIN_SHARED mm and their middle lines (each edge moved out by half the distance) are within COLLINEAR mm of each other.
 
-import { gap, lastSheetUse, overlaps, placeLayout } from "./check.js";
+import { gap, overlaps, placeLayout } from "./check.js";
+import { isTall } from "./turn.js";
 import { partLoops } from "./format.js";
 import { zonesOn } from "./zones.js";
 
@@ -241,11 +242,12 @@ function sheetCuts(items, parts, owners) {
   const shared = sharedCuts(owners.map((i) => parts[i]));
   const paths = chains(shared.map((s) => [s.from, s.to]));
   const sharedLength = paths.reduce((s, p) => s + pathLength(p), 0);
+  const spans = new Map();
+  for (const s of shared) for (const [owner, f, t] of s.cover) { if (!spans.has(owner)) spans.set(owner, []); spans.get(owner).push([f, t]); }
   let total = 0, removed = 0;
   for (const i of owners) {
     total += parts[i].length + parts[i].holes;
-    const spans = shared.flatMap((s) => s.cover).filter((c) => c[0] === i).map((c) => [c[1], c[2]]);
-    removed += merged(parts[i].length, spans, EPS).reduce((s, [f, t]) => s + t - f, 0);
+    if (spans.has(i)) removed += merged(parts[i].length, spans.get(i), EPS).reduce((s, [f, t]) => s + t - f, 0);
   }
   return { paths, shared: sharedLength, total, saved: Math.max(0, removed - sharedLength) };
 }
@@ -292,16 +294,27 @@ const shiftEdges = (edges, dx, dy) => edges.map((e) => ({ ...e, a: { x: e.a.x + 
  * material used (sheets, the last one up to its far part) over what it was, less the cut saved over all the cutting;
  * the material may grow by at most 1 % of what it was, never by a sheet. Each move is checked against the parts and
  * no-go zones near it; the caller checks the whole layout again.
- * Gives { layout, moves, saved, total } (the same layout object when nothing moved). Stops at `until` (Date.now()).
+ * Gives { layout, moves, saved, total, done } (the same layout object when nothing moved; done: it ran to the end,
+ * rather than stopping at `until`, a Date.now()). A layout it gave can go in again, to go on.
  */
 export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0 } = {}) {
   const placements = Array.isArray(layout) ? layout : layout.placements;
   const items = placeLayout(data, placements);
-  if (items.length !== placements.length || !items.length) return { layout, moves: 0, saved: 0, total: 0 };
+  if (items.length !== placements.length || !items.length) return { layout, moves: 0, saved: 0, total: 0, done: true };
   const d = data.settings.distance, { width: W, height: H, margin: m } = data.settings.sheet, TOL = 1e-6;
   const parts = placedEdges(items, d);
   items.forEach((item, i) => { parts[i].holes = holesLength(item); });
-  const material = () => { const u = lastSheetUse(data, items); return u ? u.sheet + u.used : 0; };
+  // (the material used, in sheets: lastSheetUse's sheet + used, from the boxes alone; a sheet taller than wide is
+  // filled along its height)
+  const tall = isTall(data), L = tall ? H : W;
+  const material = () => {
+    let last = -1, far = -Infinity;
+    for (const it of items) {
+      const f = tall ? it.box.y1 : it.box.x1;
+      if (it.sheet > last) { last = it.sheet; far = f; } else if (it.sheet === last) far = Math.max(far, f);
+    }
+    return last + Math.min(1, Math.max(0, (far - m) / (L - 2 * m)));
+  };
   const zoneLoops = new Map((data.settings.keepOut || []).map((z) => [z, partLoops(z, "dense")]));
   const zonesOf = (sheet) => zonesOn(data, sheet).map((z) => zoneLoops.get(z));
   const bySheet = new Map();
@@ -310,7 +323,7 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
   const total = [...savedOn.values()].reduce((s, x) => s + x.total, 0);
   let saved = [...savedOn.values()].reduce((s, x) => s + x.saved, 0);
   const base = material();
-  if (total <= EPS || base <= EPS) return { layout, moves: 0, saved, total };
+  if (total <= EPS || base <= EPS) return { layout, moves: 0, saved, total, done: true };
   let cost = 1 - saved / total, moves = 0;
   const out = placements.map((p) => ({ ...p }));
   const fits = (item, i) => {
@@ -326,11 +339,26 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
     for (const z of zonesOf(item.sheet)) if (close(z, gap(item, z, d + 1))) return false;
     return true;
   };
-  const lengthAgainst = (edges, nearby) => {
-    let s = 0;
+  // (the facing edge pairs of a part and its neighbours, once per part: where the other edge lies from the part's,
+  // across (off) and along (e0, e1))
+  const pairsOf = (edges, nearby) => {
+    const out = [];
     for (const a of edges) for (const j of nearby) for (const e of parts[j].edges) {
-      const hit = matchEdges(a, e);
-      if (hit) s += dist(hit.from, hit.to);
+      if (dot(a.n, e.n) > -0.999999) continue;
+      const da = sub(e.a, a.a), db = sub(e.b, a.a);
+      out.push({ a, e, off: dot(da, a.n), e0: dot(da, a.u), e1: dot(db, a.u) });
+    }
+    return out;
+  };
+  // (how long the part's edges, moved by (dx, dy), would share with its neighbours': a guess to try moves in order,
+  // not the saving, which sheetCuts works out for the moves tried)
+  const sharedAfter = (pairs, dx, dy) => {
+    let s = 0;
+    for (const { a, off, e0, e1 } of pairs) {
+      if (Math.abs(off - (dx * a.n.x + dy * a.n.y)) > COLLINEAR) continue;
+      const t = dx * a.u.x + dy * a.u.y;
+      const lo = Math.max(0, Math.min(e0, e1) - t), hi = Math.min(a.length, Math.max(e0, e1) - t);
+      if (hi - lo + EPS >= MIN_SHARED) s += hi - lo;
     }
     return s;
   };
@@ -349,18 +377,17 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
         return c.x0 <= b.x1 + reach + d && c.x1 >= b.x0 - reach - d && c.y0 <= b.y1 + reach + d && c.y1 >= b.y0 - reach - d;
       });
       if (!nearby.length) continue;
-      const old = lengthAgainst(part.edges, nearby);
+      const pairs = pairsOf(part.edges, nearby);
+      if (!pairs.length) continue;
+      const old = sharedAfter(pairs, 0, 0);
       let deltas = [];
-      for (const a of part.edges) {
-        for (const j of nearby) for (const e of parts[j].edges) {
-          if (dot(a.n, e.n) > -0.999999999) continue;
-          const normal = dot(sub(e.a, a.a), a.n) - SAFE;
-          if (Math.abs(normal) > reach) continue;
-          const mid = sub(mul(add(e.a, e.b), 0.5), mul(add(a.a, a.b), 0.5));
-          for (const t of [0, dot(sub(e.a, a.b), a.u), dot(sub(e.b, a.a), a.u), dot(mid, a.u)]) {
-            const delta = add(mul(a.n, normal), mul(a.u, t)), len = Math.hypot(delta.x, delta.y);
-            if (len <= reach && len > EPS) deltas.push(delta);
-          }
+      for (const { a, e, off } of pairs) {
+        const normal = off - SAFE;
+        if (Math.abs(normal) > reach) continue;
+        const mid = sub(mul(add(e.a, e.b), 0.5), mul(add(a.a, a.b), 0.5));
+        for (const t of [0, dot(sub(e.a, a.b), a.u), dot(sub(e.b, a.a), a.u), dot(mid, a.u)]) {
+          const delta = add(mul(a.n, normal), mul(a.u, t)), len = Math.hypot(delta.x, delta.y);
+          if (len <= reach && len > EPS) deltas.push(delta);
         }
       }
       deltas.sort((p, q) => p.x - q.x || p.y - q.y);
@@ -368,7 +395,7 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
       deltas.sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
       const candidates = [];
       for (const delta of deltas.slice(0, 512)) {
-        const gain = lengthAgainst(shiftEdges(part.edges, delta.x, delta.y), nearby) - old;
+        const gain = sharedAfter(pairs, delta.x, delta.y) - old;
         if (gain > 1e-6) candidates.push({ gain, delta });
       }
       candidates.sort((p, q) => q.gain - p.gain);
@@ -396,9 +423,9 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
     }
     if (moves === before) break;
   }
-  return finish();
-  function finish() {
-    if (!moves) return { layout, moves, saved, total };
-    return { layout: Array.isArray(layout) ? out : { ...layout, placements: out }, moves, saved, total };
+  return finish(true);
+  function finish(done = false) {
+    if (!moves) return { layout, moves, saved, total, done };
+    return { layout: Array.isArray(layout) ? out : { ...layout, placements: out }, moves, saved, total, done };
   }
 }

@@ -179,3 +179,51 @@ test("pack with commonLine: every best and the result have their cuts shared, an
   assert.ok(commonLines(data, best.layout).saved > 0);
   near(bests[bests.length - 1].commonLine.saved, commonLines(data, best.layout).saved);
 });
+
+/** The LWPOLYLINEs of a DXF on a layer: their length (arcs by their bulges) and how many, open and closed. */
+function dxfLines(text, layer) {
+  const L = text.split("\r\n"), out = [];
+  for (let i = 0; i < L.length - 1; i += 2) {
+    if (L[i] !== "0" || L[i + 1] !== "LWPOLYLINE") continue;
+    const e = { layer: "", pts: [], closed: false };
+    for (let k = i + 2; k < L.length - 1 && L[k] !== "0"; k += 2) {
+      const [code, v] = [L[k], L[k + 1]];
+      if (code === "8") e.layer = v;
+      if (code === "70") e.closed = (Number(v) & 1) === 1;
+      if (code === "10") e.pts.push({ x: Number(v), y: 0, b: 0 });
+      if (code === "20") e.pts[e.pts.length - 1].y = Number(v);
+      if (code === "42") e.pts[e.pts.length - 1].b = Number(v);
+    }
+    if (e.layer === layer) out.push(e);
+  }
+  const length = (e) => e.pts.reduce((s, p, k) => {
+    if (k === e.pts.length - 1 && !e.closed) return s;
+    const q = e.pts[(k + 1) % e.pts.length], c = Math.hypot(q.x - p.x, q.y - p.y);
+    if (!p.b) return s + c;
+    const sweep = Math.abs(4 * Math.atan(p.b));
+    return s + (sweep * c) / (2 * Math.sin(sweep / 2));
+  }, 0);
+  return { count: out.length, open: out.filter((e) => !e.closed).length, length: out.reduce((s, e) => s + length(e), 0) };
+}
+
+test("distance 0: the DXF cuts each shared stretch once, on COMMON, and leaves it out of the parts' outsides", async () => {
+  const { toDxf, DXF_LAYERS } = await import("../src/dxf.js");
+  // (two rectangles side by side; the second's outline starts in the middle of the shared edge)
+  const data = job([rect("A", 40, 30), { ...rect("B", 40, 30), outline: [0, 15, 0, 0, 0, 0, 40, 0, 0, 40, 30, 0, 0, 30, 0] }], 0);
+  const layout = [{ id: "A", copy: 0, x: 10, y: 10, check: "A" }, { id: "B", copy: 0, x: 50, y: 10, check: "B" }];
+  const text = toDxf(data, layout);
+  near(dxfLines(text, DXF_LAYERS.common).length, 30);
+  const cut = dxfLines(text, DXF_LAYERS.outside);
+  near(cut.length, 280 - 60);
+  assert.equal(cut.open, cut.count);
+  // (a D shape: its arc is cut whole, its flat side shared with a rectangle)
+  const d = job([{ id: "D", copies: 1, w: 20, h: 40, up: "any", check: "D", outline: [0, 0, 1, 0, 40, 0], angles: [0, 180] }, rect("A", 30, 40)], 0);
+  const dl = [{ id: "D", copy: 0, x: 40, y: 10, check: "D" }, { id: "A", copy: 0, x: 10, y: 10, check: "A" }];
+  const dt = toDxf(d, dl);
+  near(dxfLines(dt, DXF_LAYERS.common).length, 40);
+  near(dxfLines(dt, DXF_LAYERS.outside).length, 20 * Math.PI + 140 - 40);
+  // (with a distance, the outsides stay whole: the cuts are compensated in CAM, COMMON replaces those stretches)
+  const wide = job([rect("A", 40, 30)], 0.2);
+  const wt = toDxf(wide, [{ id: "A", copy: 0, x: 10, y: 10, check: "A" }, { id: "A", copy: 1, x: 50.2, y: 10, check: "A" }], { blocks: false });
+  near(dxfLines(wt, DXF_LAYERS.outside).length, 280);
+});

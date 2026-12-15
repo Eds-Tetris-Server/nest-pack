@@ -4,7 +4,7 @@
 import { checkLayout } from "./check.js";
 import { splineAt } from "./format.js";
 import { zoneLoops } from "./zones.js";
-import { commonLines } from "./commonline.js";
+import { COLLINEAR, commonLines } from "./commonline.js";
 
 /**
  * Layers: what is cut on the outside of parts, what inside them (cut first), the shared cuts of common-line cutting (each
@@ -161,6 +161,40 @@ export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = tr
     }
   };
 
+  /**
+   * One loop with stretches of its straight pieces left out (common-line cutting at distance 0: they are cut once, on
+   * COMMON): what is left as open polylines and splines. removed[i]: piece i's stretches to leave out, as sorted [t0, t1]
+   * from 0 (its start) to 1 (its end).
+   */
+  const cutLoop = (flat, at, flip, layer, removed) => {
+    const n = flat.length / 3;
+    const pt = (i) => ({ x: flat[3 * (i % n)], y: flat[3 * (i % n) + 1] });
+    const curve = (i) => flat[3 * (i % n) + 2];
+    const along = (i, t) => { const p = pt(i), q = pt(i + 1); return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }; };
+    const s = removed.findIndex((r) => r.length);
+    if (n === 1 || s < 0) { loop(flat, at, flip, layer); return; }
+    // (from the end of the first piece's last stretch left out, once round)
+    const b = removed[s][removed[s].length - 1][1];
+    let run = [];
+    const entry = (p, bulge) => run.push({ ...at(p.x, p.y), b: bulge });
+    const flush = (end) => { if (run.length) { entry(end, 0); polyline(layer, run, false); } run = []; };
+    for (let k = 0; k <= n; k++) {
+      const i = (s + k) % n, c = curve(i);
+      const [r0, r1] = k === 0 ? [b, 1] : k === n ? [0, b] : [0, 1];
+      if (r1 - r0 <= 1e-12) continue;
+      if (typeof c === "object") { flush(pt(i)); writeSpline(c, pt(i), pt(i + 1), at, layer, 0); continue; }
+      if (c) { entry(pt(i), flip ? -c : c); continue; }
+      let u = r0;
+      for (const [t0, t1] of removed[i]) {
+        if (t1 <= u || t0 >= r1) continue;
+        if (t0 > u) { entry(along(i, u), 0); flush(along(i, t0)); } else flush(along(i, u));
+        u = Math.max(u, t1);
+      }
+      if (u < r1) entry(along(i, u), 0);
+    }
+    flush(along(s, b));
+  };
+
   /** A spline moved; its ends snapped onto the loop's own points when it is clamped (they match to 0.005 mm). */
   const writeSpline = (sp, from, to, at, layer, closed) => {
     if (splineTolerance) {
@@ -199,10 +233,22 @@ export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = tr
     blockOf.set(key, name);
     return name;
   };
+  // (common-line cutting at distance 0, where the drawn lines are the tool's path: the shared stretches are cut once, on
+  // COMMON, and left out of the parts' outsides)
+  const lines = common ? commonLines(data, layout, check.placed) : null;
+  const toolPaths = lines && data.settings.distance === 0;
   for (const place of placements) {
     const part = parts.get(place.id);
     if (!part) throw new Error(`The layout names a part the export doesn't have: ${place.id}`);
     const flip = !!place.flip, angle = place.angle || 0, dx = place.x + originX(place.sheet ?? 0), dy = place.y;
+    const removed = toolPaths && sharedStretches(part.outline, mover(part, flip, angle, place.x, place.y),
+      lines.sheets.find((x) => x.sheet === (place.sheet ?? 0))?.paths || []);
+    if (removed && removed.some((r) => r.length)) {
+      const at = mover(part, flip, angle, dx, dy);
+      cutLoop(part.outline, at, flip, DXF_LAYERS.outside, removed);
+      for (const hole of part.holes || []) loop(hole, at, flip, DXF_LAYERS.inside);
+      continue;
+    }
     if (!blocks) { shape(part, flip, mover(part, flip, angle, dx, dy)); continue; }
     const name = block(part, flip);
     // (on layer 0: the outline and holes inside keep their own layers, so hiding one hides only those)
@@ -215,7 +261,7 @@ export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = tr
     const x = originX(s);
     polyline(DXF_LAYERS.sheet, [{ x, y: 0 }, { x: x + width, y: 0 }, { x: x + width, y: height }, { x, y: height }], true);
   }
-  if (common) for (const s of commonLines(data, layout, check.placed).sheets) {
+  if (common) for (const s of lines.sheets) {
     if (sheetsDrawn.includes(s.sheet)) for (const path of s.paths) polyline(DXF_LAYERS.common, path.map((p) => ({ x: p.x + originX(s.sheet), y: p.y })), false);
   }
   if (zones) for (const s of sheetsDrawn) for (const z of zoneLoops(data, s)) polyline(DXF_LAYERS.zones, z.map((p) => ({ x: p.x + originX(s), y: p.y })), true);
@@ -225,6 +271,41 @@ export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = tr
       "72", "1", "11", num(x), "21", num(y), "31", "0", "100", "AcDbText", "73", "2"]);
   }
   return skeleton(out, handle, defs).join("\r\n") + "\r\n";
+}
+
+/**
+ * Where a placed outline's straight pieces lie on shared cuts (common-line cutting at distance 0, so the cuts run on the
+ * parts' own edges): for each piece of the loop (flat triples, placed by `at`), its stretches on `paths` as sorted
+ * [t0, t1], 0 at its start and 1 at its end. Stretches less than COLLINEAR apart are one, and what is left of a piece
+ * shorter than that goes too, so no sliver is cut on its own.
+ */
+function sharedStretches(flat, at, paths) {
+  const n = flat.length / 3, segs = paths.flatMap((path) => path.slice(1).map((q, k) => [path[k], q]));
+  return [...Array(n).keys()].map((i) => {
+    if (n === 1 || flat[3 * i + 2] !== 0) return [];
+    const p = at(flat[3 * i], flat[3 * i + 1]), j = (i + 1) % n, q = at(flat[3 * j], flat[3 * j + 1]);
+    const len = Math.hypot(q.x - p.x, q.y - p.y);
+    if (len <= 0) return [];
+    const ux = (q.x - p.x) / len, uy = (q.y - p.y) / len;
+    const across = (r) => Math.abs((r.x - p.x) * uy - (r.y - p.y) * ux), t = (r) => ((r.x - p.x) * ux + (r.y - p.y) * uy) / len;
+    const out = [];
+    for (const [a, b] of segs) {
+      if (across(a) > COLLINEAR || across(b) > COLLINEAR) continue;
+      const t0 = Math.max(0, Math.min(t(a), t(b))), t1 = Math.min(1, Math.max(t(a), t(b)));
+      if (t1 > t0) out.push([t0, t1]);
+    }
+    out.sort((x, y) => x[0] - y[0]);
+    const gap = COLLINEAR / len, joined = [];
+    for (const r of out) {
+      const last = joined[joined.length - 1];
+      if (last && r[0] <= last[1] + gap) last[1] = Math.max(last[1], r[1]); else joined.push([...r]);
+    }
+    if (joined.length) {
+      if (joined[0][0] <= gap) joined[0][0] = 0;
+      if (joined[joined.length - 1][1] >= 1 - gap) joined[joined.length - 1][1] = 1;
+    }
+    return joined;
+  });
 }
 
 /** Points along a spline, within tol of it (halving each stretch until its middle is that close). */

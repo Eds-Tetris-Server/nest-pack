@@ -182,7 +182,7 @@ are the same either way, so a tool that can't do it may ignore it.
 What counts as shared (nest-pack's `commonLines`, after Nestbolt's): two straight outer edges of two parts on one sheet, facing,
 that overlap by at least 10 mm, their middle lines (each edge moved out by `distance / 2`) at most 0.01 mm apart. Arcs, splines,
 holes and the sheet's edges never share. A tool that writes the cuts (nest-pack's DXF) draws each shared stretch once, on its
-middle line.
+middle line; at distance 0 it also leaves those stretches out of the parts' outlines, so nothing is cut twice.
 
 ## The layout
 

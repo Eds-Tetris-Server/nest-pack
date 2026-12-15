@@ -199,7 +199,7 @@ it on layer `0`, turned by its angle and moved: one object per copy in a CAD pro
 | --- | --- |
 | `CUT-OUTSIDE` (`outside`) | The parts' outlines. |
 | `CUT-INSIDE` (`inside`) | Their holes: cut these first. |
-| `COMMON` (`common`) | With `settings.commonLine` (or the `common` option): the shared cuts, each once, down the middle between two parts. Cut them instead of those stretches of `CUT-OUTSIDE`, with no tool compensation (they are where the tool's middle goes). |
+| `COMMON` (`common`) | With `settings.commonLine` (or the `common` option): the shared cuts, each once, down the middle between two parts, where the tool's middle goes. With a distance, `CUT-OUTSIDE` keeps every outline whole: in CAM, cut `COMMON` with no tool compensation instead of those stretches of the outlines. With distance 0 (the drawn lines are the tool's path), those stretches are left out of `CUT-OUTSIDE` (such a copy is written out, not as an `INSERT`, in open pieces), so the file is cut as it is. |
 | `SHEET` | Each sheet's edges (`frame`), to see where a sheet starts and ends: don't cut it. |
 | `NO-GO`, `LABEL` | Only with the options below, for looking at: don't cut them. |
 
