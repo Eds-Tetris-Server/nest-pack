@@ -32,6 +32,11 @@ https://itsjupiter21.github.io/nest-pack/ : paste the export from Nest's Externa
 `index.html` and `site/` (`demo.json`, `demo-160.json`, `demo-laser.json`, `demo-6995.json` and `demo-texas.json`: the demos; the plates are from FRC teams' public Onshape documents, and 6995's elevator is published with JB's permission; Texas and Rhode Island (its mainland) are US Census Bureau outlines, public domain) in this repo, served by GitHub Pages from `master` (root); it loads `src/` as it is, so the
 page always runs this version of nest-pack.
 
+The page as one file, to keep or send, that runs offline from `file://`: `node site/build-onefile.mjs . nest-pack.html`
+(everything, about 4.3 MB), with `--small` (without the two 1 MB plate demos) or `--tiny` (no demos, about 1.9 MB). The
+library, the WebAssembly and the licences are inside it. `site/build-artifact.sh OUT` copies the page as the private
+preview serves it.
+
 ## What it does with an export
 
 - **Reading** (`format.js`): `parseExport(text)` checks the text and gives `{ data }` or `{ error }` (a sentence for

@@ -10,7 +10,7 @@ mkdir -p "$out"
 cd "$root"
 cp LICENSE THIRD-PARTY.md "$out"/
 cp -r site "$out"/site
-rm "$out"/site/build-artifact.sh
+rm "$out"/site/build-artifact.sh "$out"/site/build-onefile.mjs
 mkdir -p "$out"/src
 cp -r src/*.js src/sparrow src/vendor "$out"/src/
 sed -e 's|^<html lang="en">$|<html lang="en" data-window>|' \
