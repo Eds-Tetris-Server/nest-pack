@@ -172,6 +172,19 @@ async def steps(browser, url, export, seconds):
       const text = await blob.text();
       return text.startsWith('0\\r\\nSECTION\\r\\n2\\r\\nHEADER') && text.includes('CUT-OUTSIDE') && text.endsWith('EOF\\r\\n')
         || text.slice(0, 80); })()""")
+    # Parts in holes follows the export; set otherwise, it reads "(override)"; an export without it marks nothing
+    yield "Parts in holes reads (override) only when set otherwise than the export says", await browser.js("""(() => {
+      const box = document.getElementById('nestholes'), mark = document.getElementById('nestholesoverride');
+      const input = document.getElementById('nestin');
+      const put = (settings) => { input.value = JSON.stringify({ format: 'nest-layout 4', settings, parts: [] }); input.dispatchEvent(new Event('input')); };
+      const flip = () => { box.checked = !box.checked; box.dispatchEvent(new Event('change')); };
+      const seen = [];
+      put({ partsInHoles: true }); seen.push(box.checked, mark.hidden);
+      flip(); seen.push(box.checked, mark.hidden);
+      flip(); seen.push(mark.hidden);
+      put({ partsInHoles: false }); seen.push(box.checked, mark.hidden);
+      put({}); flip(); seen.push(mark.hidden);
+      return JSON.stringify(seen) === JSON.stringify([true, true, false, false, true, false, true, true]) || JSON.stringify(seen); })()""")
     await browser.js(paste("hello"))
     yield "text that is not an export: a message", await browser.js(
         "!document.getElementById('nestproblem').hidden && document.getElementById('nestcard').hidden")
