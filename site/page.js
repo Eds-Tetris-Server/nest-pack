@@ -285,6 +285,21 @@ function start() {
 }
 
 $("nestgo").addEventListener("click", start);
+// An export saved as a file (a big one is easier so than pasted): picked with Open a file, or dropped on the box.
+async function openFile(file) {
+  if (!file) return;
+  $("nestin").value = (await file.text()).trim();
+  holesFromExport($("nestin").value);
+  start();
+}
+$("nestopen").addEventListener("click", () => $("nestfile").click());
+$("nestfile").addEventListener("change", () => { openFile($("nestfile").files[0]); $("nestfile").value = ""; });
+$("nestin").addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
+$("nestin").addEventListener("drop", (e) => {
+  if (!e.dataTransfer.files.length) return;
+  e.preventDefault();
+  openFile(e.dataTransfer.files[0]);
+});
 // The demo: a robot's plates, as Nest exports them. (Or another export in site/.)
 async function loadDemo(file = "demo.json") {
   try {

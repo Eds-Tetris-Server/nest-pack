@@ -207,6 +207,15 @@ async def steps(browser, url, export, seconds):
     yield "the page fits the window", await browser.js("document.documentElement.scrollWidth <= innerWidth")
     await shot("done")
 
+    # Open a file: the export from a file goes in the box and nests (a File handed to the input, as a pick would)
+    await browser.js(f"""(() => {{ const input = document.getElementById('nestfile'), t = new DataTransfer();
+      t.items.add(new File([{json.dumps(text)}], 'parts.json', {{ type: 'application/json' }}));
+      input.files = t.files; input.dispatchEvent(new Event('change')); return true; }})()""")
+    opened = await wait_for(browser, CHECK, 120)
+    yield "Open a file: the export goes in the box and nests", (bool(opened) and opened.get("type") != "timeout" and opened["problems"] == []
+        and await browser.js(f"JSON.stringify(JSON.parse(document.getElementById('nestin').value)) === JSON.stringify({json.dumps(json.loads(text))})"))
+    await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+
     # A sheet taller than wide is drawn lying, as a wide one is: its pictures are wider than tall
     tall = json.loads(text)
     sheet = tall["settings"]["sheet"]
