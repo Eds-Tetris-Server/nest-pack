@@ -119,7 +119,7 @@ footer { padding-top: 1.6rem !important; padding-bottom: 2rem !important; font-s
 .demos td { border-top: 1px solid var(--line); padding: .35rem .6rem .35rem 0; vertical-align: baseline; }
 .demos tr:first-child td { border-top: 0; }
 .demos td:first-child { font-weight: 600; }
-.demos td:nth-child(2) { white-space: nowrap; }
+.demos td:nth-child(2), .demos td:nth-child(3) { white-space: nowrap; }
 @media (max-width: 34rem) {
   .demos, .demos tbody, .demos tr, .demos td { display: block; }
   .demos td { border: 0; padding: 0; }
