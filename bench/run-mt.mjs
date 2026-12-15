@@ -10,6 +10,7 @@ import { parseExport, checkLayout, lastSheetUse } from "../src/index.js";
 import { applyFill } from "../src/holes.js";
 import { pack as svgnest } from "../src/packer.js";
 import * as sparrow from "../src/sparrow.js";
+import { isTall, turnData, layoutBack } from "../src/turn.js";
 
 const [file, engine, ...rest] = process.argv.slice(2);
 const opt = (name, d) => { const i = rest.indexOf(`--${name}`); return i < 0 ? d : rest[i + 1]; };
@@ -77,7 +78,7 @@ const options = { ...(watching ? { onFrame: () => { frames++; }, watching: () =>
 const hard = setTimeout(() => finish("hard stop"), (seconds + 120) * 1000);
 let result;
 try {
-  result = await (engine === "sparrow" ? sparrow.pack(data, options) : svgnest(data, options));
+  result = await (engine === "sparrow" ? sparrowTurned(data, options) : svgnest(data, options));
 } finally {
   finish();
 }
@@ -89,4 +90,12 @@ function finish(note) {
   if (opt("save") && bestLayout) writeFileSync(opt("save"), JSON.stringify({ placements: bestLayout.placements, bests }));
   for (const h of helpers) h.terminate();
   process.exit(0);
+}
+
+// sparrow as the engine runs it (src/engine.js): a tall sheet packed turned, along its long edge, and turned back
+function sparrowTurned(data, options) {
+  if (!isTall(data)) return sparrow.pack(data, options);
+  const back = (x) => x && { ...x, layout: layoutBack(x.layout, data) };
+  return sparrow.pack(turnData(data), { ...options, onBest: options.onBest && ((b) => options.onBest(back(b))) })
+    .then((r) => ({ ...r, ...(r.best ? { best: back(r.best) } : {}) }));
 }
