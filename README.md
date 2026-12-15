@@ -78,6 +78,12 @@ library, the WebAssembly and the licences are inside it, and the sheet window (w
   packer sees (grown here, the engine's narrow notches kept), so sparrow fills them while it packs; slower, and
   less packed (bench/RESULTS.md).
   `engine-sparrow/build-wasm.sh` rebuilds `src/sparrow/` (Rust, wasm32-unknown-unknown, wasm-bindgen-cli 0.2.130).
+- **Common-line cutting** (the export's `settings.commonLine`; `commonline.js`, ported from Nestbolt, MIT): straight
+  outer edges of two parts that face each other exactly the distance apart are cut once, down the middle (`commonLines`
+  finds them: at least 10 mm long, within 0.01 mm). Every best then has its parts moved a little, one at a time, where
+  that lines up more edges (`shareCuts`, Nestbolt's search: at most 1 % more material, never another sheet), and the DXF
+  draws the shared cuts once on `COMMON`. On Nestbolt's 13 common-line development jobs (0.2 mm kerf, 30 s, one core):
+  median 13.3 % less cutting, against Nestbolt's 13.1 %, for about the same material.
 - **SVGnest fallback, coarse to fine**: the search runs at 2 mm, where a no-fit polygon is about 8 times quicker than at 0.1 mm (on a
   robot's plates: 82 against 626 ms) for the same layouts. When it stops by itself, its best order is placed once more
   at 0.5 mm and kept if that is better. Placing parts one by one with finer outlines moves them a little rather than

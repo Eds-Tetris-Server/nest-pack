@@ -1,7 +1,7 @@
 // The nest-pack page: paste the export from Nest's External tab (or open its Link), nest it with nest-pack (../src/,
 // the same files as the package), show the best layout so far.
 // (only what API.md promises, so any other tool can do all this page does: test/api-doc.test.js)
-import { parseExport, startNesting, canWatch, checkLayout, lastSheetUse, svg, frameSvg, toDxf } from "../src/index.js";
+import { parseExport, startNesting, canWatch, checkLayout, lastSheetUse, svg, frameSvg, toDxf, commonLines } from "../src/index.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -30,24 +30,28 @@ function fromHash() {
 }
 addEventListener("hashchange", fromHash);
 
-// Parts in holes is the export's (settings.partsInHoles): the box shows what an export says when it is pasted or loaded,
-// and what the box says is what gets packed; set otherwise than the export says, it reads "(override)".
-let holesSaid;
+// Parts in holes and common-line cutting are the export's (settings.partsInHoles, settings.commonLine): each box shows what
+// an export says when it is pasted or loaded, and what the box says is what gets packed; set otherwise than the export
+// says, it reads "(override)".
+const BOXES = [{ key: "partsInHoles", box: "nestholes" }, { key: "commonLine", box: "nestcommon" }];
 function holesFromExport(text) {
-  holesSaid = undefined;
+  let settings = {};
   try {
-    const said = JSON.parse(text)?.settings?.partsInHoles;
-    if (typeof said === "boolean") $("nestholes").checked = holesSaid = said;
+    settings = JSON.parse(text)?.settings || {};
   } catch {
     // (not JSON: parseExport says so when it nests)
+  }
+  for (const b of BOXES) {
+    b.said = typeof settings[b.key] === "boolean" ? settings[b.key] : undefined;
+    if (b.said !== undefined) $(b.box).checked = b.said;
   }
   holesMark();
 }
 function holesMark() {
-  $("nestholesoverride").hidden = holesSaid === undefined || $("nestholes").checked === holesSaid;
+  for (const b of BOXES) $(`${b.box}override`).hidden = b.said === undefined || $(b.box).checked === b.said;
 }
 $("nestin").addEventListener("input", () => holesFromExport($("nestin").value));
-$("nestholes").addEventListener("change", holesMark);
+for (const b of BOXES) $(b.box).addEventListener("change", holesMark);
 
 // ---------------------------------------------------------------- nesting
 
@@ -169,8 +173,11 @@ function showState() {
   $("nesthead").textContent = head;
   const use = best && best.use ?
     `${Math.round(best.use.efficiency * 100)}% packed, ${Math.round(best.use.free)} mm free on the ${best.sheets === 1 ? "sheet" : "last sheet"}. ` : "";
+  // (common-line cutting: how much less there is to cut)
+  const cl = best && best.commonLine;
+  const shared = cl && cl.total > 0 ? `Shared cuts: ${Math.round((100 * cl.saved) / cl.total)}% less cutting (${Math.round(cl.saved)} mm). ` : "";
   // (what to do next, or why it ended, on a line of its own: #neststate keeps the line break)
-  $("neststate").textContent = use + `${plural(tries, "try", "tries")} in ${seconds} s.\n` +
+  $("neststate").textContent = use + shared + `${plural(tries, "try", "tries")} in ${seconds} s.\n` +
     (ended || "Press Stop when result is adequate.");
   $("nestcard").classList.toggle("finished", !!ended);
   $("neststop").hidden = !!ended;
@@ -179,7 +186,8 @@ function showState() {
 function showBest() {
   const check = checkLayout(data, best.layout);
   best.use = lastSheetUse(data, check.placed);
-  $("nestview").innerHTML = svg(data, check.placed, best.sheets, 0, { lying: true });
+  const common = data.settings.commonLine ? commonLines(data, best.layout, check.placed).sheets : undefined;
+  $("nestview").innerHTML = svg(data, check.placed, best.sheets, 0, { lying: true, common });
   // nest-pack's layout carries the settings it was made for, so Nest can tell one made for another sheet or distance.
   const text = JSON.stringify(best.layout);
   $("nestout").value = check.problems.length ? "" : text;
@@ -224,10 +232,11 @@ function start() {
   $("nestproblem").hidden = true;
   const text = $("nestin").value.trim();
   let parsed = parseExport(text);
-  // (the box's answer goes in the export as its settings.partsInHoles; a "nest-layout 3" export, which can't carry it,
-  // is read as 4, which differs from 3 only by the settings it adds)
+  // (the boxes' answers go in the export as its settings.partsInHoles and settings.commonLine; a "nest-layout 3" export,
+  // which can't carry them, is read as 4, which differs from 3 only by the settings it adds)
   if (!parsed.error) {
-    parsed = parseExport({ ...parsed.data, format: "nest-layout 4", settings: { ...parsed.data.settings, partsInHoles: $("nestholes").checked } });
+    parsed = parseExport({ ...parsed.data, format: "nest-layout 4",
+      settings: { ...parsed.data.settings, partsInHoles: $("nestholes").checked, commonLine: $("nestcommon").checked } });
   }
   if (parsed.error && cutOff(text)) parsed.error = cutOffMessage(text);
   if (!parsed.error && !canWatch() && (parsed.data.settings.keepOut?.length || parsed.data.settings.maxSheets)) {

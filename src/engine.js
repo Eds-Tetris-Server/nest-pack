@@ -14,10 +14,23 @@ import { outerNfp } from "./shapes.js";
 import { pack as svgnest } from "./packer.js";
 import * as sparrow from "./sparrow.js";
 import { isTall, turnData, layoutBack } from "./turn.js";
+import { checkLayout } from "./check.js";
+import { commonLines, shareCuts } from "./commonline.js";
+
+/** ms: the longest the search for shared cuts may take on one best (it usually takes well under a second). */
+export const SHARE_MS = 5000;
 
 // (a sheet taller than wide is packed turned, so the parts are pressed along its long edge: turn.js. Its bests and
 // frames are turned back here, before anything outside the engine sees them.)
 export function pack(data, options) {
+  if (data.settings.commonLine !== true) return packTurned(data, options);
+  // (the result's best is the last one onBest got, its cuts shared)
+  const sharing = sharingCuts(data, options.onBest || (() => {}));
+  return Promise.resolve(packTurned(data, { ...options, onBest: sharing })).then((r) =>
+    (r.best && sharing.last ? { ...r, best: { ...r.best, layout: sharing.last.layout, commonLine: sharing.last.commonLine } } : r));
+}
+
+function packTurned(data, options) {
   if (!isTall(data)) return packWide(data, options);
   const back = (x) => x && { ...x, layout: layoutBack(x.layout, data) };
   const result = packWide(turnData(data), {
@@ -26,6 +39,20 @@ export function pack(data, options) {
     ...(options.onFrame ? { onFrame: (frame) => options.onFrame(back(frame)) } : {}),
   });
   return Promise.resolve(result).then((r) => ({ ...r, ...(r.best ? { best: back(r.best) } : {}) }));
+}
+
+// (common-line cutting: every best has its parts moved a little, where that lines up more edges to cut once
+// (commonline.js), and says what the shared cuts save: { shared, saved, total } in mm)
+function sharingCuts(data, onBest) {
+  const sharing = (best) => {
+    let layout = best.layout;
+    const r = shareCuts(data, layout, { until: Date.now() + SHARE_MS });
+    if (r.moves && !checkLayout(data, r.layout).problems.length) layout = r.layout;
+    const { shared, saved, total } = commonLines(data, layout);
+    sharing.last = { ...best, layout, commonLine: { shared, saved, total } };
+    onBest(sharing.last);
+  };
+  return sharing;
 }
 
 function packWide(data, options) {

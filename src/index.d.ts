@@ -5,7 +5,7 @@ export type Spline = { degree: number; knots: number[]; points: number[]; weight
 export type Loop = (number | Spline)[];
 
 export interface Sheet { width: number; height: number; margin: number }
-export interface Settings { sheet: Sheet; distance: number; grain?: string; keepOut?: Zone[]; maxSheets?: number; [key: string]: unknown }
+export interface Settings { sheet: Sheet; distance: number; grain?: string; keepOut?: Zone[]; maxSheets?: number; partsInHoles?: boolean; commonLine?: boolean; [key: string]: unknown }
 /** "nest-layout 4": a no-go zone, in sheet coordinates (no part in it, or closer than the distance; its holes are free).
  * sheet: one or a list, from 0; left out: every sheet. */
 export interface Zone { sheet?: number | number[]; outline: Loop; holes?: Loop[] }
@@ -42,7 +42,7 @@ export interface Loops { outline: Point[]; holes: Point[][] }
 
 /** Being deprecated: new features write FORMAT_ZONES ("nest-layout 4"). Still read. */
 export const FORMAT: "nest-layout 3";
-/** FORMAT plus no-go zones (settings.keepOut) and a limit on the sheets (settings.maxSheets). */
+/** FORMAT plus no-go zones (settings.keepOut), a limit on the sheets (settings.maxSheets), parts in holes and common-line cutting. */
 export const FORMAT_ZONES: "nest-layout 4";
 export const MAX_COPIES: number;
 export const COARSE: number;
@@ -88,12 +88,25 @@ export function gapEveryPiece(a: { outline: Point[]; holes: Point[][] }, b: { ou
 export function area(loop: Point[]): number;
 export function box(loop: Point[]): { x0: number; y0: number; x1: number; y1: number };
 /** lying: a sheet taller than wide is drawn a quarter turn clockwise (its bottom edge on the left), as it is packed. */
-export function svg(data: ExportData, placed: PlacedPart[], sheets: number, from?: number, options?: { lying?: boolean }): string;
+export function svg(data: ExportData, placed: PlacedPart[], sheets: number, from?: number, options?: { lying?: boolean; common?: CommonLines["sheets"] }): string;
+
+/** Common-line cutting: the shared cuts of a layout (each a list of points down the middle between two parts), in mm. */
+export interface CommonLines {
+    sheets: { sheet: number; paths: { x: number; y: number }[][]; shared: number; total: number; saved: number }[];
+    shared: number;
+    total: number;
+    saved: number;
+    fraction: number;
+}
+export function commonLines(data: ExportData, layout: Layout | Placement[], placed?: PlacedPart[]): CommonLines;
+/** Moves parts of a checked layout a little so that more edges share a cut (at most 1 % more material). Check the result. */
+export function shareCuts(data: ExportData, layout: Layout | Placement[], options?: { until?: number; passes?: number; seed?: number }):
+    { layout: Layout | Placement[]; moves: number; saved: number; total: number };
 /** A frame of startNesting's onFrame as one <svg>: overlapping parts get class "hot", where they overlap class "clash". */
 export function frameSvg(data: ExportData, frame: Frame, options?: { lying?: boolean }): string;
 
 /** The layers toDxf draws on. */
-export const DXF_LAYERS: { outside: "CUT-OUTSIDE"; inside: "CUT-INSIDE"; sheet: "SHEET"; zones: "NO-GO"; labels: "LABEL" };
+export const DXF_LAYERS: { outside: "CUT-OUTSIDE"; inside: "CUT-INSIDE"; common: "COMMON"; sheet: "SHEET"; zones: "NO-GO"; labels: "LABEL" };
 export interface DxfOptions {
   /** Only this sheet (from 0), at the origin. Without it, every sheet, side by side along x. */
   sheet?: number;
@@ -109,6 +122,8 @@ export interface DxfOptions {
   labels?: boolean;
   /** mm: write splines as polyline points within this, for software that can't read DXF splines. */
   splineTolerance?: number;
+  /** The shared cuts of common-line cutting, each once, on COMMON (default: when settings.commonLine is true). */
+  common?: boolean;
 }
 /** The layout as DXF text (R2000, mm) to cut from. Throws when the layout breaks a rule. */
 export function toDxf(data: ExportData, layout: Layout | Placement[], options?: DxfOptions): string;
@@ -121,6 +136,8 @@ export interface Best {
     /** Not part of the stable API: which engine gave it ("sparrow"), or the fallback packer's tolerance. */
     engine?: string;
     tolerance?: number;
+    /** With settings.commonLine: what the shared cuts save, in mm (all the cutting: total). */
+    commonLine?: { shared: number; saved: number; total: number };
 }
 export interface Progress { tries: number; rejected: number }
 export function pack(

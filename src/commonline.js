@@ -1,0 +1,404 @@
+// Common-line cutting (the export's settings.commonLine): straight outer edges of two parts that lie exactly the
+// distance apart, facing each other, are cut once, by one pass of a tool as wide as the distance, down the middle.
+// This file finds those shared cuts in a layout and measures what they save. Ported from Nestbolt's common_line.rs
+// and chains.rs (MIT, Artem and Nestbolt contributors; THIRD-PARTY.md), on nest-pack's exact loops.
+//
+// Only straight pieces of outlines share: never arcs or splines (a spline drawn as a straight line does, on its dense
+// polygon, which is within 0.001 mm of it), holes or the sheet's edges. Two edges share where they overlap by at least
+// MIN_SHARED mm and their middle lines (each edge moved out by half the distance) are within COLLINEAR mm of each other.
+
+import { gap, lastSheetUse, overlaps, placeLayout } from "./check.js";
+import { partLoops } from "./format.js";
+import { zonesOn } from "./zones.js";
+
+/** mm: how far apart the two edges' middle lines may be. */
+export const COLLINEAR = 0.01;
+/** mm: the shortest stretch that counts as shared. */
+export const MIN_SHARED = 10;
+const EPS = 1e-8;
+
+const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
+const add = (a, b) => ({ x: a.x + b.x, y: a.y + b.y });
+const mul = (a, s) => ({ x: a.x * s, y: a.y * s });
+const dot = (a, b) => a.x * b.x + a.y * b.y;
+const cross = (a, b) => a.x * b.y - a.y * b.x;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function signedArea(loop) {
+  let s = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const p = loop[i], q = loop[(i + 1) % loop.length];
+    s += p.x * q.y - q.x * p.y;
+    // (an arc's segment between its chord and the curve)
+    if (p.b) {
+      const sweep = 4 * Math.atan(p.b), c = dist(p, q), r = c / (2 * Math.abs(Math.sin(sweep / 2)));
+      s += Math.sign(sweep) * r * r * (Math.abs(sweep) - Math.sin(Math.abs(sweep)));
+    }
+  }
+  return s / 2;
+}
+
+/** The length of each piece of a loop (lines and arcs; a spline is already its dense polygon here). */
+export function pieceLengths(loop) {
+  return loop.map((p, i) => {
+    const q = loop[(i + 1) % loop.length], c = dist(p, q);
+    if (!p.b) return c;
+    const sweep = Math.abs(4 * Math.atan(p.b));
+    return sweep * c / (2 * Math.sin(sweep / 2));
+  });
+}
+
+/**
+ * The straight edges of a placed outline, each moved out by `half`: { owner, a, b, u (along), n (outward), length,
+ * from (where it starts along the outline) }. Straight pieces in a row that run the same way are one edge, also across
+ * the loop's start. Also gives the outline's whole length.
+ */
+export function outlineEdges(loop, owner, half) {
+  const lengths = pieceLengths(loop), sign = Math.sign(signedArea(loop)) || 1;
+  const edges = [];
+  let from = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const p = loop[i], q = loop[(i + 1) % loop.length], len = lengths[i];
+    if (!p.b && len > EPS) {
+      const u = mul(sub(q, p), 1 / len), n = mul({ x: u.y, y: -u.x }, sign);
+      const e = { owner, a: add(p, mul(n, half)), b: add(q, mul(n, half)), u, n, length: len, from };
+      const last = edges[edges.length - 1];
+      if (last && dist(last.b, e.a) < EPS && Math.abs(cross(last.u, e.u)) < 1e-12 && dot(last.u, e.u) > 0 &&
+          Math.abs(last.from + last.length - from) < EPS) {
+        last.b = e.b;
+        last.length += len;
+      } else edges.push(e);
+    }
+    from += len;
+  }
+  if (edges.length > 1) {
+    const first = edges[0], last = edges[edges.length - 1];
+    if (first.from < EPS && Math.abs(last.from + last.length - from) < EPS && dist(last.b, first.a) < EPS &&
+        Math.abs(cross(last.u, first.u)) < 1e-12 && dot(last.u, first.u) > 0) {
+      edges.shift();
+      last.b = first.b;
+      last.length += first.length;
+    }
+  }
+  return { edges, length: from };
+}
+
+/**
+ * Where edges a and b (of two parts) share a cut: { from, to (the cut, on a's middle line), error, cover: [[owner, from,
+ * to] on each outline] }, or null.
+ */
+export function matchEdges(a, b, slack = EPS) {
+  if (a.owner === b.owner || dot(a.n, b.n) > -0.999999) return null;
+  const b0 = dot(sub(b.a, a.a), a.u), b1 = dot(sub(b.b, a.a), a.u);
+  const lo = Math.max(0, Math.min(b0, b1)), hi = Math.min(a.length, Math.max(b0, b1));
+  if (hi - lo + slack < MIN_SHARED) return null;
+  const from = add(a.a, mul(a.u, lo)), to = add(a.a, mul(a.u, hi));
+  const error = Math.max(Math.abs(cross(sub(from, b.a), b.u)), Math.abs(cross(sub(to, b.a), b.u)));
+  if (error > COLLINEAR + EPS) return null;
+  const clamp = (t) => Math.min(b.length, Math.max(0, t));
+  const t0 = clamp(dot(sub(from, b.a), b.u)), t1 = clamp(dot(sub(to, b.a), b.u));
+  return { from, to, error, cover: [[a.owner, a.from + lo, a.from + hi], [b.owner, b.from + Math.min(t0, t1), b.from + Math.max(t0, t1)]] };
+}
+
+/** The intervals of a loop `length` long that `spans` ([from, to], past the end wraps) cover, sorted, joined when at most `gap` apart. */
+export function merged(length, spans, gap) {
+  const list = [];
+  for (const [f, t] of spans) {
+    const width = Math.min(t - f, length), start = ((f % length) + length) % length;
+    list.push([start, Math.min(start + width, length)]);
+    if (start + width > length) list.push([0, start + width - length]);
+  }
+  list.sort((a, b) => a[0] - b[0]);
+  const out = [];
+  for (const p of list) {
+    const last = out[out.length - 1];
+    if (last && p[0] <= last[1] + gap) last[1] = Math.max(last[1], p[1]);
+    else out.push([...p]);
+  }
+  return out;
+}
+
+/** Joins overlapping lines that lie on one line, splits them where they cross, and walks them in as few paths as there can be. */
+export function chains(lines) {
+  lines = lines.filter(([p, q]) => dist(p, q) > EPS).map(([p, q]) => [p, q]);
+  const join = (a, b) => {
+    const len = dist(a[0], a[1]), u = mul(sub(a[1], a[0]), 1 / len);
+    if (Math.abs(cross(sub(b[0], a[0]), u)) > EPS || Math.abs(cross(sub(b[1], a[0]), u)) > EPS) return null;
+    const p = dot(sub(b[0], a[0]), u), q = dot(sub(b[1], a[0]), u);
+    if (Math.min(p, q) > len + EPS || Math.max(p, q) < -EPS) return null;
+    return [add(a[0], mul(u, Math.min(p, q, 0))), add(a[0], mul(u, Math.max(p, q, len)))];
+  };
+  for (let i = 0; i < lines.length; i++) {
+    for (let j = i + 1; j < lines.length; j++) {
+      const u = join(lines[i], lines[j]);
+      if (u) { lines[i] = u; lines.splice(j, 1); j = i; }
+    }
+  }
+  const splits = lines.map(() => [0, 1]);
+  for (let i = 0; i < lines.length; i++) {
+    const a = lines[i], r = sub(a[1], a[0]);
+    for (let j = i + 1; j < lines.length; j++) {
+      const b = lines[j], s = sub(b[1], b[0]), den = cross(r, s);
+      if (Math.abs(den) < 1e-12) continue;
+      const d = sub(b[0], a[0]), t = cross(d, s) / den, v = cross(d, r) / den;
+      if (t >= -EPS && t <= 1 + EPS && v >= -EPS && v <= 1 + EPS) {
+        splits[i].push(Math.min(1, Math.max(0, t)));
+        splits[j].push(Math.min(1, Math.max(0, v)));
+      }
+    }
+  }
+  const points = [], edges = [], unique = new Set();
+  const node = (p) => {
+    let k = points.findIndex((q) => dist(q, p) < EPS);
+    if (k < 0) { points.push(p); k = points.length - 1; }
+    return k;
+  };
+  lines.forEach((line, i) => {
+    const ts = [...new Set(splits[i].sort((a, b) => a - b))].filter((t, k, all) => k === 0 || t - all[k - 1] >= 1e-12);
+    for (let k = 1; k < ts.length; k++) {
+      const at = (t) => add(line[0], mul(sub(line[1], line[0]), t));
+      const n0 = node(at(ts[k - 1])), n1 = node(at(ts[k])), key = `${Math.min(n0, n1)},${Math.max(n0, n1)}`;
+      if (n0 !== n1 && !unique.has(key)) { unique.add(key); edges.push([n0, n1, false]); }
+    }
+  });
+  const adj = points.map(() => []);
+  edges.forEach(([a, b], id) => { adj[a].push([b, id]); adj[b].push([a, id]); });
+  const seen = points.map(() => false), roots = [];
+  for (let root = 0; root < points.length; root++) {
+    if (seen[root]) continue;
+    roots.push(root);
+    const stack = [root], odd = [];
+    seen[root] = true;
+    while (stack.length) {
+      const n = stack.pop();
+      if (adj[n].length % 2) odd.push(n);
+      for (const [next] of adj[n]) if (!seen[next]) { seen[next] = true; stack.push(next); }
+    }
+    odd.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < odd.length; k += 2) {
+      const id = edges.length;
+      edges.push([odd[k], odd[k + 1], true]);
+      adj[odd[k]].push([odd[k + 1], id]);
+      adj[odd[k + 1]].push([odd[k], id]);
+    }
+  }
+  const used = edges.map(() => false), out = [];
+  for (const root of roots) {
+    const stack = [[root, null]], back = [];
+    while (stack.length) {
+      const [n] = stack[stack.length - 1];
+      while (adj[n].length && used[adj[n][adj[n].length - 1][1]]) adj[n].pop();
+      const step = adj[n].pop();
+      if (step) { used[step[1]] = true; stack.push([step[0], step[1]]); } else back.push(stack.pop());
+    }
+    back.reverse();
+    let walk = back.slice(1).map((s, k) => [back[k][0], s[0], s[1]]);
+    const fake = walk.findIndex((w) => edges[w[2]][2]);
+    if (fake >= 0) walk = [...walk.slice(fake + 1), ...walk.slice(0, fake + 1)];
+    let path = null;
+    for (const [a, b, id] of walk) {
+      if (edges[id][2]) { if (path) out.push(path); path = null; continue; }
+      if (!path) path = [points[a]];
+      path.push(points[b]);
+    }
+    if (path) out.push(path);
+  }
+  return out;
+}
+
+const pathLength = (path) => path.slice(1).reduce((s, p, i) => s + dist(path[i], p), 0);
+
+/** The edges of every placed copy that are long enough to share, and each outline's length, by owner (index into placed). */
+export function placedEdges(placed, distance) {
+  return placed.map((item, owner) => {
+    const { edges, length } = outlineEdges(item.outline, owner, distance / 2);
+    return { edges: edges.filter((e) => e.length + EPS >= MIN_SHARED), length };
+  });
+}
+
+/** Every shared cut between the edges of parts on one sheet ({ edges } per owner, only those to compare). */
+export function sharedCuts(parts) {
+  const all = parts.flatMap((p) => p.edges);
+  const lo = (e) => Math.min(e.a.x, e.b.x);
+  all.sort((a, b) => lo(a) - lo(b));
+  const shared = [];
+  for (let i = 0; i < all.length; i++) {
+    const a = all[i], ax1 = Math.max(a.a.x, a.b.x), ay0 = Math.min(a.a.y, a.b.y), ay1 = Math.max(a.a.y, a.b.y);
+    for (let j = i + 1; j < all.length; j++) {
+      const b = all[j];
+      if (lo(b) > ax1 + COLLINEAR) break;
+      if (Math.min(b.a.y, b.b.y) > ay1 + COLLINEAR || Math.max(b.a.y, b.b.y) < ay0 - COLLINEAR) continue;
+      // (the lower owner's line is the cut, whichever order the layout lists them in)
+      const s = a.owner < b.owner ? matchEdges(a, b) : matchEdges(b, a);
+      if (s) shared.push(s);
+    }
+  }
+  return shared;
+}
+
+/** The shared cuts among the parts `owners` (indices into items and parts) of one sheet: { paths, shared, total, saved }. */
+function sheetCuts(items, parts, owners) {
+  const shared = sharedCuts(owners.map((i) => parts[i]));
+  const paths = chains(shared.map((s) => [s.from, s.to]));
+  const sharedLength = paths.reduce((s, p) => s + pathLength(p), 0);
+  let total = 0, removed = 0;
+  for (const i of owners) {
+    total += parts[i].length + parts[i].holes;
+    const spans = shared.flatMap((s) => s.cover).filter((c) => c[0] === i).map((c) => [c[1], c[2]]);
+    removed += merged(parts[i].length, spans, EPS).reduce((s, [f, t]) => s + t - f, 0);
+  }
+  return { paths, shared: sharedLength, total, saved: Math.max(0, removed - sharedLength) };
+}
+
+const holesLength = (item) => item.holes.reduce((s, h) => s + pieceLengths(h).reduce((x, y) => x + y, 0), 0);
+
+/**
+ * The shared cuts of a layout (the export's distance is the cut's width): { sheets: [{ sheet, paths (the cuts, as
+ * lists of points down the middle), shared, total, saved }], shared, total, saved, fraction }. `total` is every
+ * outline's and hole's length; `saved` what cutting the shared stretches once, instead of each part's edge on its own,
+ * leaves out. `placed`: the layout's copies as checkLayout places them, if already at hand.
+ */
+export function commonLines(data, layout, placed = placeLayout(data, layout)) {
+  const d = data.settings.distance;
+  // (a stable order: the same layout listed in another order gives the same cuts)
+  const order = placed.map((p, i) => i).sort((i, j) => (placed[i].id < placed[j].id ? -1 : placed[i].id > placed[j].id ? 1 : placed[i].copy - placed[j].copy));
+  const items = order.map((i) => placed[i]);
+  const parts = placedEdges(items, d);
+  items.forEach((item, i) => { parts[i].holes = holesLength(item); });
+  const bySheet = new Map();
+  items.forEach((p, i) => { if (!bySheet.has(p.sheet)) bySheet.set(p.sheet, []); bySheet.get(p.sheet).push(i); });
+  const sheets = [...bySheet.keys()].sort((a, b) => a - b).map((sheet) => ({ sheet, ...sheetCuts(items, parts, bySheet.get(sheet)) }));
+  const sum = (k) => sheets.reduce((s, x) => s + x[k], 0);
+  const total = sum("total"), saved = sum("saved");
+  return { sheets, shared: sum("shared"), total, saved, fraction: total > 0 ? saved / total : 0 };
+}
+
+// ---------------------------------------------------------------- lining parts up
+
+/** mm: a part moved to share a cut stops this much short of the distance, so rounding to 0.001 mm keeps it. */
+const SAFE = 0.002;
+const round3 = (v) => Math.round(v * 1000) / 1000;
+const moved = (item, dx, dy) => {
+  const shift = (loop) => loop.map((p) => ({ x: p.x + dx, y: p.y + dy, b: p.b }));
+  const b = item.box;
+  return { ...item, x: item.x + dx, y: item.y + dy, outline: shift(item.outline), holes: item.holes.map(shift),
+    box: { x0: b.x0 + dx, y0: b.y0 + dy, x1: b.x1 + dx, y1: b.y1 + dy } };
+};
+const shiftEdges = (edges, dx, dy) => edges.map((e) => ({ ...e, a: { x: e.a.x + dx, y: e.a.y + dy }, b: { x: e.b.x + dx, y: e.b.y + dy } }));
+
+/**
+ * Moves parts of a checked layout a little (no turning, no other sheet) so that more of their straight edges share a
+ * cut: Nestbolt's search for more shared cuts. A move is kept when it shares more and costs less, the cost being the
+ * material used (sheets, the last one up to its far part) over what it was, less the cut saved over all the cutting;
+ * the material may grow by at most 1 % of what it was, never by a sheet. Each move is checked against the parts and
+ * no-go zones near it; the caller checks the whole layout again.
+ * Gives { layout, moves, saved, total } (the same layout object when nothing moved). Stops at `until` (Date.now()).
+ */
+export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0 } = {}) {
+  const placements = Array.isArray(layout) ? layout : layout.placements;
+  const items = placeLayout(data, placements);
+  if (items.length !== placements.length || !items.length) return { layout, moves: 0, saved: 0, total: 0 };
+  const d = data.settings.distance, { width: W, height: H, margin: m } = data.settings.sheet, TOL = 1e-6;
+  const parts = placedEdges(items, d);
+  items.forEach((item, i) => { parts[i].holes = holesLength(item); });
+  const material = () => { const u = lastSheetUse(data, items); return u ? u.sheet + u.used : 0; };
+  const zoneLoops = new Map((data.settings.keepOut || []).map((z) => [z, partLoops(z, "dense")]));
+  const zonesOf = (sheet) => zonesOn(data, sheet).map((z) => zoneLoops.get(z));
+  const bySheet = new Map();
+  items.forEach((p, i) => { if (!bySheet.has(p.sheet)) bySheet.set(p.sheet, []); bySheet.get(p.sheet).push(i); });
+  const savedOn = new Map([...bySheet].map(([s, owners]) => [s, sheetCuts(items, parts, owners)]));
+  const total = [...savedOn.values()].reduce((s, x) => s + x.total, 0);
+  let saved = [...savedOn.values()].reduce((s, x) => s + x.saved, 0);
+  const base = material();
+  if (total <= EPS || base <= EPS) return { layout, moves: 0, saved, total };
+  let cost = 1 - saved / total, moves = 0;
+  const out = placements.map((p) => ({ ...p }));
+  const fits = (item, i) => {
+    const b = item.box;
+    if (b.x0 < m - TOL || b.y0 < m - TOL || b.x1 > W - m + TOL || b.y1 > H - m + TOL) return false;
+    const close = (other, g) => (d > TOL ? g < d - TOL : g === 0 && overlaps(item, other));
+    for (const j of bySheet.get(item.sheet)) {
+      if (j === i) continue;
+      const o = items[j], c = o.box;
+      if (b.x0 > c.x1 + d || c.x0 > b.x1 + d || b.y0 > c.y1 + d || c.y0 > b.y1 + d) continue;
+      if (close(o, gap(item, o, d + 1))) return false;
+    }
+    for (const z of zonesOf(item.sheet)) if (close(z, gap(item, z, d + 1))) return false;
+    return true;
+  };
+  const lengthAgainst = (edges, nearby) => {
+    let s = 0;
+    for (const a of edges) for (const j of nearby) for (const e of parts[j].edges) {
+      const hit = matchEdges(a, e);
+      if (hit) s += dist(hit.from, hit.to);
+    }
+    return s;
+  };
+  const n = items.length;
+  for (let pass = 0; pass < passes; pass++) {
+    const before = moves;
+    for (let step = 0; step < n; step++) {
+      if (Date.now() >= until) return finish();
+      const i = (step + (seed % n) + pass) % n, part = parts[i], item = items[i];
+      if (!part.edges.length) continue;
+      const b = item.box;
+      const reach = 0.25 * Math.max(Math.hypot(b.x1 - b.x0, b.y1 - b.y0), 40);
+      const nearby = bySheet.get(item.sheet).filter((j) => {
+        if (j === i || !parts[j].edges.length) return false;
+        const c = items[j].box;
+        return c.x0 <= b.x1 + reach + d && c.x1 >= b.x0 - reach - d && c.y0 <= b.y1 + reach + d && c.y1 >= b.y0 - reach - d;
+      });
+      if (!nearby.length) continue;
+      const old = lengthAgainst(part.edges, nearby);
+      let deltas = [];
+      for (const a of part.edges) {
+        for (const j of nearby) for (const e of parts[j].edges) {
+          if (dot(a.n, e.n) > -0.999999999) continue;
+          const normal = dot(sub(e.a, a.a), a.n) - SAFE;
+          if (Math.abs(normal) > reach) continue;
+          const mid = sub(mul(add(e.a, e.b), 0.5), mul(add(a.a, a.b), 0.5));
+          for (const t of [0, dot(sub(e.a, a.b), a.u), dot(sub(e.b, a.a), a.u), dot(mid, a.u)]) {
+            const delta = add(mul(a.n, normal), mul(a.u, t)), len = Math.hypot(delta.x, delta.y);
+            if (len <= reach && len > EPS) deltas.push(delta);
+          }
+        }
+      }
+      deltas.sort((p, q) => p.x - q.x || p.y - q.y);
+      deltas = deltas.filter((p, k) => k === 0 || dist(p, deltas[k - 1]) >= 1e-7);
+      deltas.sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
+      const candidates = [];
+      for (const delta of deltas.slice(0, 512)) {
+        const gain = lengthAgainst(shiftEdges(part.edges, delta.x, delta.y), nearby) - old;
+        if (gain > 1e-6) candidates.push({ gain, delta });
+      }
+      candidates.sort((p, q) => q.gain - p.gain);
+      for (const { delta } of candidates.slice(0, 32)) {
+        if (Date.now() >= until) return finish();
+        // (moved to a placement rounded as the layout's are)
+        const dx = round3(out[i].x + delta.x) - out[i].x, dy = round3(out[i].y + delta.y) - out[i].y;
+        const trial = moved(item, dx, dy);
+        if (!fits(trial, i)) continue;
+        const keep = { item, edges: part.edges, sheet: savedOn.get(item.sheet) };
+        items[i] = trial;
+        part.edges = shiftEdges(keep.edges, dx, dy);
+        const now = sheetCuts(items, parts, bySheet.get(item.sheet));
+        const newSaved = saved - keep.sheet.saved + now.saved, mat = material();
+        const newCost = mat / base - newSaved / total;
+        if (mat <= base * 1.01 + EPS && newSaved > saved + 1e-6 && newCost < cost - 1e-12) {
+          saved = newSaved; cost = newCost; moves++;
+          savedOn.set(item.sheet, now);
+          out[i] = { ...out[i], x: round3(out[i].x + dx), y: round3(out[i].y + dy) };
+          break;
+        }
+        items[i] = keep.item;
+        part.edges = keep.edges;
+      }
+    }
+    if (moves === before) break;
+  }
+  return finish();
+  function finish() {
+    if (!moves) return { layout, moves, saved, total };
+    return { layout: Array.isArray(layout) ? out : { ...layout, placements: out }, moves, saved, total };
+  }
+}

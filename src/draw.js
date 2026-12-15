@@ -12,10 +12,15 @@ const n = (v) => +v.toFixed(2);
  * data: a parsed export. placed: from checkLayout. sheets: how many to draw (at least the ones used). One <svg> per
  * sheet. Classes: sheetname, sheet, margin, zone (the no-go zones), part k0..k5, label. `from`: the sheet the first one
  * drawn is, for its no-go zones (a caller that draws one sheet of a layout as the first). `lying`: a sheet taller than
- * wide is drawn a quarter turn clockwise, its bottom edge on the left, as it is packed (the picture only).
+ * wide is drawn a quarter turn clockwise, its bottom edge on the left, as it is packed (the picture only). `common`:
+ * the shared cuts of common-line cutting to draw (class common), commonline.js's commonLines(...).sheets.
  */
-export function svg(data, placed, sheets, from = 0, { lying = false } = {}) {
-  if (lying && isTall(data)) return svg(turnData(data), placedTurned(placed, data), sheets, from);
+export function svg(data, placed, sheets, from = 0, { lying = false, common } = {}) {
+  if (lying && isTall(data)) {
+    const W = data.settings.sheet.width;
+    const turned = common && common.map((c) => ({ ...c, paths: c.paths.map((path) => path.map((q) => ({ x: q.y, y: W - q.x }))) }));
+    return svg(turnData(data), placedTurned(placed, data), sheets, from, { common: turned });
+  }
   const W = data.settings.sheet.width, H = data.settings.sheet.height, m = data.settings.sheet.margin;
   const count = Math.max(sheets || 1, ...placed.map((p) => p.sheet + 1));
   const kinds = new Map(data.parts.map((p, i) => [p.id, i % 6]));
@@ -51,6 +56,10 @@ export function svg(data, placed, sheets, from = 0, { lying = false } = {}) {
         out.push(`<text class="label" x="${n((b.x0 + b.x1) / 2)}" y="${n(Y((b.y0 + b.y1) / 2) + size * 0.35)}" ` +
           `font-size="${n(size)}">${esc(p.id)}</text>`);
       }
+    }
+    // (common-line cutting: the shared cuts, commonline.js's commonLines(...).sheets)
+    for (const c of (common || []).filter((c) => c.sheet === s + from)) {
+      for (const path of c.paths) out.push(`<path class="common" fill="none" stroke="currentColor" d="M${path.map((q) => `${n(q.x)} ${Y(q.y)}`).join("L")}"><title>Shared cut</title></path>`);
     }
     out.push("</svg>");
   }

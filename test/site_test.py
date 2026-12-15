@@ -252,6 +252,21 @@ async def steps(browser, url, export, seconds):
         f"JSON.stringify(JSON.parse(document.getElementById('nestin').value)) === JSON.stringify({json.dumps(json.loads(text))})")
     yield "the address is back to the plain page", await browser.js(f"location.href === {json.dumps(url)}")
     await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+
+    # Common-line cutting: an export that asks for it ticks the box (from a Link too), and the page says what the shared
+    # cuts save and draws them. Four 60 x 40 plates, 0.2 mm apart, on a sheet that holds them.
+    plates = {"format": "nest-layout 4", "units": "mm", "settings": {"sheet": {"width": 300, "height": 200, "margin": 1}, "distance": 0.2,
+              "commonLine": True}, "parts": [{"id": "Plate", "copies": 4, "w": 60, "h": 40, "up": "any", "check": "plate",
+              "outline": [0, 0, 0, 60, 0, 0, 60, 40, 0, 0, 40, 0]}]}
+    await browser.go("about:blank")
+    await browser.open_link(url + "#nest=" + json.dumps(plates, separators=(",", ":")).replace(" ", "%20"))
+    shared = await wait_for(browser, """(() => { const t = document.getElementById('neststate').textContent;
+      return /Shared cuts: \\d+% less cutting/.test(t) && document.querySelectorAll('#nestview path.common').length ?
+        { box: document.getElementById('nestcommon').checked, text: t } : null; })()""", 60)
+    await shot("common")
+    yield "common-line cutting: the box follows the export, and the shared cuts are drawn and counted", (
+        bool(shared) and shared.get("type") != "timeout" and shared["box"])
+    await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
     await browser.go("about:blank")
     await browser.open_link(url + "#demo")
     demo = await wait_for(browser, CHECK, 120)

@@ -4,9 +4,14 @@
 import { checkLayout } from "./check.js";
 import { splineAt } from "./format.js";
 import { zoneLoops } from "./zones.js";
+import { commonLines } from "./commonline.js";
 
-/** Layers: what is cut on the outside of parts, what inside them (cut first), and what is only for looking at. */
-export const DXF_LAYERS = { outside: "CUT-OUTSIDE", inside: "CUT-INSIDE", sheet: "SHEET", zones: "NO-GO", labels: "LABEL" };
+/**
+ * Layers: what is cut on the outside of parts, what inside them (cut first), the shared cuts of common-line cutting (each
+ * once, down the middle between two parts: cut them instead of those stretches of the parts' outsides, with no tool
+ * compensation), and what is only for looking at.
+ */
+export const DXF_LAYERS = { outside: "CUT-OUTSIDE", inside: "CUT-INSIDE", common: "COMMON", sheet: "SHEET", zones: "NO-GO", labels: "LABEL" };
 
 // (handles: the fixed ones of the skeleton below; entities count up from FIRST)
 const MODEL = "1F", PAPER = "1B", FIRST = 0x100;
@@ -86,9 +91,9 @@ const blockName = (i, id, flip) => `P${i + 1} ${String(id).replace(/[<>/\\":;?*|
  * Options: sheet, gap (50), blocks (true: each part a block, each copy an INSERT of it, so a copy is one object in a CAD
  * program; false: every copy's loops written out), frame (true: the sheets' edges), zones (draw the no-go zones), labels
  * (each copy's id, at the middle of its box), splineTolerance (mm: splines as polyline points within it, for software
- * without SPLINE).
+ * without SPLINE), common (the shared cuts on COMMON; by default when the export asks for common-line cutting).
  */
-export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = true, zones = false, labels = false, splineTolerance } = {}) {
+export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = true, zones = false, labels = false, splineTolerance, common = data.settings.commonLine === true } = {}) {
   const check = checkLayout(data, layout);
   if (check.problems.length) throw new Error(`The layout can't be cut: ${check.problems[0]}`);
   const placements = (Array.isArray(layout) ? layout : layout.placements).filter((p) => sheet === undefined || (p.sheet ?? 0) === sheet);
@@ -210,6 +215,9 @@ export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = tr
     const x = originX(s);
     polyline(DXF_LAYERS.sheet, [{ x, y: 0 }, { x: x + width, y: 0 }, { x: x + width, y: height }, { x, y: height }], true);
   }
+  if (common) for (const s of commonLines(data, layout, check.placed).sheets) {
+    if (sheetsDrawn.includes(s.sheet)) for (const path of s.paths) polyline(DXF_LAYERS.common, path.map((p) => ({ x: p.x + originX(s.sheet), y: p.y })), false);
+  }
   if (zones) for (const s of sheetsDrawn) for (const z of zoneLoops(data, s)) polyline(DXF_LAYERS.zones, z.map((p) => ({ x: p.x + originX(s), y: p.y })), true);
   if (labels) for (const p of check.placed.filter((q) => sheet === undefined || q.sheet === sheet)) {
     const x = (p.box.x0 + p.box.x1) / 2 + originX(p.sheet), y = (p.box.y0 + p.box.y1) / 2;
@@ -251,7 +259,7 @@ function skeleton(entities, next, defs = []) {
     ...table("VPORT", "8", []),
     ...table("LTYPE", "5", [ltype("14", "ByBlock", ""), ltype("15", "ByLayer", ""), ltype("16", "Continuous", "Solid line")]),
     ...table("LAYER", "2", [layer("30", "0", 7), layer("31", L.outside, 1), layer("32", L.inside, 5), layer("33", L.sheet, 8),
-      layer("34", L.zones, 9), layer("35", L.labels, 3)]),
+      layer("34", L.zones, 9), layer("35", L.labels, 3), layer("36", L.common, 4)]),
     ...table("STYLE", "3", [["0", "STYLE", "5", "11", "330", "3", "100", "AcDbSymbolTableRecord", "100", "AcDbTextStyleTableRecord",
       "2", "Standard", "70", "0", "40", "0", "41", "1", "50", "0", "71", "0", "42", "2.5", "3", "txt", "4", ""]]),
     ...table("VIEW", "6", []),
