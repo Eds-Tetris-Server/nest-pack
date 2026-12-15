@@ -169,7 +169,8 @@ function showState() {
   $("nesthead").textContent = head;
   const use = best && best.use ?
     `${Math.round(best.use.efficiency * 100)}% packed, ${Math.round(best.use.free)} mm free on the ${best.sheets === 1 ? "sheet" : "last sheet"}. ` : "";
-  $("neststate").textContent = use + `${plural(tries, "try", "tries")} in ${seconds} s. ` +
+  // (what to do next, or why it ended, on a line of its own: #neststate keeps the line break)
+  $("neststate").textContent = use + `${plural(tries, "try", "tries")} in ${seconds} s.\n` +
     (ended || "Press Stop when result is adequate.");
   $("nestcard").classList.toggle("finished", !!ended);
   $("neststop").hidden = !!ended;

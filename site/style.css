@@ -141,3 +141,6 @@ footer { padding-top: 1.6rem !important; padding-bottom: 2rem !important; font-s
 .nestview .clash { fill: var(--bad); stroke: var(--bad); stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
 .nestmissing { list-style: none; padding: 0; margin: 0 0 1rem; }
 .nestmissing li { border-left: 6px solid var(--warn); background: var(--back); border-radius: .4rem; padding: .5rem 1rem; margin-bottom: .4rem; }
+
+/* the run's figures, then on a line of its own what to do next or why it ended */
+#neststate { white-space: pre-line; }
