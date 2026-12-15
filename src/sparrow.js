@@ -124,7 +124,9 @@ function anglesFor(part, step) {
  * smallest box. A part's angle in its Part Studio says nothing about how it packs best: every part of 171 robot plates
  * turned at random packed on 11 sheets at 64 %, the same turned to their smallest boxes on 10 at 71 % (as exported: 10,
  * 71 %), and the quarter turns of both angles together on 10 at 69 % (more angles, fewer tries). A part drawn square
- * keeps 0 (its box is the smallest, to a hair). Where the smallest box fits no quarter turn, `slant` still finds room.
+ * keeps 0 (its box is the smallest, to a hair). A box is never made squarer, only smaller: a roundish part is drawn
+ * at its longest for a reason (the turret plates, 800 x 496, would go to 634 x 608, and the 171 plates on 3000 x 1500
+ * packed 0.7 points worse turned so). Where the smallest box fits no quarter turn, `slant` still finds room.
  */
 const squaredOf = new WeakMap();
 function squared(part) {
@@ -145,12 +147,15 @@ function squared(part) {
   // (the hull lies up to ROUGH outside the part, so each box side is that unsure: a turn must win by more)
   const spare = 4 * ROUGH * (flat.w + flat.h);
   let best = { angle: 0, w: part.w, h: part.h }, area = flat.w * flat.h - spare;
+  // (a turn may not make the box squarer: perimeter^2 / area, 4 (r + 2 + 1/r) for sides r : 1, must not fall)
+  const shape = (box) => Math.max(box.w, box.h) / Math.max(1e-9, Math.min(box.w, box.h));
+  const least = shape(flat) * (1 - SHAPE);
   // (the smallest box has one side along a hull edge)
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], b = pts[(i + 1) % pts.length];
     const t = ((-Math.atan2(b.y - a.y, b.x - a.x)) % (Math.PI / 2) + Math.PI / 2) % (Math.PI / 2);
     const box = boxAt(t);
-    if (box.w * box.h < area) { best = { angle: (t * 180) / Math.PI, ...box }; area = box.w * box.h; }
+    if (box.w * box.h < area && shape(box) >= least) { best = { angle: (t * 180) / Math.PI, ...box }; area = box.w * box.h; }
   }
   squaredOf.set(part, best);
   return best;
@@ -158,6 +163,8 @@ function squared(part) {
 /** mm the packing polygon's hull may lie outside the part (its tolerance, then held by HOLD twice): round parts, a hair
  * smaller at some facet angles, stay as they are, while a 423 mm bar drawn 0.2° off (0.74 mm wider per 0.1°) turns. */
 const ROUGH = COARSE + 2 * HOLD;
+/** How much squarer (a share of its long side over its short) a turned box may be: two boxes about square stay alike. */
+const SHAPE = 0.02;
 
 /**
  * A part without a grain whose box (`squared`) fits no quarter turn inside the sheet's margin may still fit turned: the angle
