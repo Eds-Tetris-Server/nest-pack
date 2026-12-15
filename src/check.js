@@ -7,6 +7,7 @@
 
 import { angleAllowed, mirrorLoop, partLoops } from "./format.js";
 import { zoneArea, zonesOn } from "./zones.js";
+import { isTall, turnData, placedTurned } from "./turn.js";
 import { ClipperLib } from "./vendor/clipper.js";
 
 const TOL = 1e-6;
@@ -292,12 +293,15 @@ function sameSettings(a, b) {
  * How much of the last sheet the placed parts (from checkLayout) take: { sheet (0-based), covered (0..1: the parts'
  * outlines, holes included, over the area inside the margins), used (0..1 of the width inside the margins up to the
  * rightmost part), free (mm from the rightmost part to the margin: the packer keeps parts left, so the offcut is a
- * strip at the right), efficiency (0..1, the whole layout: every part's outline, holes included since nothing goes in
+ * strip at the right; on a sheet taller than wide, read "top" for right: it is packed along its long edge, from the
+ * bottom), efficiency (0..1, the whole layout: every part's outline, holes included since nothing goes in
  * them, over the sheet area used: the earlier sheets inside their margins and the last one up to its rightmost part,
  * so the free strip counts as offcut, not waste) }. No-go zones are no part of any sheet's area. null when nothing is placed.
  */
 export function lastSheetUse(data, placed) {
   if (!placed.length) return null;
+  // (a tall sheet is filled along its long edge, from the bottom: measured on it turned, as it is packed)
+  if (isTall(data)) return lastSheetUse(turnData(data), placedTurned(placed, data));
   const W = data.settings.sheet.width, m = data.settings.sheet.margin;
   const sheet = Math.max(...placed.map((p) => p.sheet));
   const H = data.settings.sheet.height;

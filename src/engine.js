@@ -13,8 +13,22 @@
 import { outerNfp } from "./shapes.js";
 import { pack as svgnest } from "./packer.js";
 import * as sparrow from "./sparrow.js";
+import { isTall, turnData, layoutBack } from "./turn.js";
 
+// (a sheet taller than wide is packed turned, so the parts are pressed along its long edge: turn.js. Its bests and
+// frames are turned back here, before anything outside the engine sees them.)
 export function pack(data, options) {
+  if (!isTall(data)) return packWide(data, options);
+  const back = (x) => x && { ...x, layout: layoutBack(x.layout, data) };
+  const result = packWide(turnData(data), {
+    ...options,
+    onBest: options.onBest && ((best) => options.onBest(back(best))),
+    ...(options.onFrame ? { onFrame: (frame) => options.onFrame(back(frame)) } : {}),
+  });
+  return Promise.resolve(result).then((r) => ({ ...r, ...(r.best ? { best: back(r.best) } : {}) }));
+}
+
+function packWide(data, options) {
   if (!sparrow.ready() && (data.settings.keepOut?.length || data.settings.maxSheets)) {
     throw new Error("No-go zones and a sheet limit need WebAssembly, which can't run here.");
   }

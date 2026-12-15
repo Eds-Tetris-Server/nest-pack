@@ -88,6 +88,8 @@ function drawLive(frame) {
   // (one short line of about the same length whatever happens, so the page doesn't jump: the part's name and the
   // overlaps are in the picture)
   const line = $("nestlivestate");
+  // (a sheet taller than wide is packed along its long edge, so its parts are pressed down)
+  const toward = data.settings.sheet.height > data.settings.sheet.width ? "down" : "to the left";
   line.classList.add("ticker");
   line.classList.toggle("stuck", frame.stage === "gave up");
   if (frame.stage === "fill" || frame.stage === "full") {
@@ -99,14 +101,14 @@ function drawLive(frame) {
     line.textContent = `Try ${frame.pass + 1} · ${sheets} · ` + (
       frame.stage === "move" ? `moving ${frame.part} to an earlier sheet` :
       frame.stage === "swap" ? `swapping ${frame.part} with a part on an earlier sheet` :
-      "pressing the last sheet to the left");
+      `pressing the last sheet ${toward}`);
     return;
   }
   line.textContent = `Try ${frame.pass + 1} · sheet ${frame.sheet + 1} · ` + (
     frame.stage === "gave up" ? "a part got stuck, kept for later" :
     frame.stage === "place" ? "placing the parts" :
     frame.stage === "push" ? "pushing a part in" :
-    "pressing to the left");
+    `pressing ${toward}`);
 }
 
 /** The next frame to show: the rest of the try being played, then the newest finished try (see above). */

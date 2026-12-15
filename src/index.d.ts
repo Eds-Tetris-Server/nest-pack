@@ -76,7 +76,8 @@ export interface PlacedPart {
 export interface CheckResult { problems: string[]; placed: PlacedPart[]; missing: { id: string; count: number }[] }
 export function checkLayout(data: ExportData, layout: Layout | Placement[], minGap?: number): CheckResult;
 /** The last sheet's use: `covered` 0..1 of the area inside the margins (outlines, holes included); parts sit left, so
- * `free` mm is left at the right and `used` is 0..1 of the width inside the margins. `efficiency` 0..1 is the whole
+ * `free` mm is left at the right and `used` is 0..1 of the width inside the margins. A sheet taller than wide is packed
+ * along its long edge: parts sit along its bottom, so read "top" and "height" there. `efficiency` 0..1 is the whole
  * layout's: all outlines (holes included) over the sheet area used, the earlier sheets inside their margins and the
  * last one up to its rightmost part (the free strip is offcut, not waste). */
 export function lastSheetUse(data: ExportData, placed: CheckResult["placed"]): { sheet: number; covered: number; used: number; free: number; efficiency: number } | null;

@@ -94,7 +94,10 @@ It reads `nest-layout 3` and `nest-layout 4`, exported as `FORMAT` and `FORMAT_Z
 
 `startNesting(data, options?)` → `{ done, stop(), watch(on) }`
 
-Starts packing in workers and returns at once. All options are optional:
+Starts packing in workers and returns at once. Parts are packed along the sheet's long edge, so the offcut is a block
+across the sheet's short side: on a wide sheet they're pressed to its left and the offcut is at its right; on a sheet
+taller than wide, they're pressed to its bottom and the offcut is at its top. The layout is always on the sheet as the export
+gives it. All options are optional:
 
 | Option | Default | |
 | --- | --- | --- |
@@ -162,7 +165,7 @@ Sizes are in mm by `viewBox`, so the picture fills its container. Style it yours
 `lastSheetUse(data, placed)` → `{ sheet, covered, used, free, efficiency }`, or `null` with nothing placed
 
 How full it is. `efficiency` (0 to 1) is for the whole layout: the parts' area over the sheet area used, without no-go zones and without the free strip at
-the end of the last sheet. The others are about the last sheet: its number, the share of its area covered, the share of its width used, and the mm free at its right.
+the end of the last sheet. The others are about the last sheet: its number, the share of its area covered, the share of its width used, and the mm free at its right (on a sheet taller than wide: its height, and the mm free at its top).
 
 ## toDxf
 
