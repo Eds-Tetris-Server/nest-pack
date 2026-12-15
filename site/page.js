@@ -30,16 +30,23 @@ function fromHash() {
 addEventListener("hashchange", fromHash);
 
 // Parts in holes is the export's (settings.partsInHoles): the box shows what an export says when it is pasted or loaded,
-// and what the box says is what gets packed.
+// and what the box says is what gets packed; set otherwise than the export says, it reads "(override)".
+let holesSaid;
 function holesFromExport(text) {
+  holesSaid = undefined;
   try {
     const said = JSON.parse(text)?.settings?.partsInHoles;
-    if (typeof said === "boolean") $("nestholes").checked = said;
+    if (typeof said === "boolean") $("nestholes").checked = holesSaid = said;
   } catch {
     // (not JSON: parseExport says so when it nests)
   }
+  holesMark();
+}
+function holesMark() {
+  $("nestholesoverride").hidden = holesSaid === undefined || $("nestholes").checked === holesSaid;
 }
 $("nestin").addEventListener("input", () => holesFromExport($("nestin").value));
+$("nestholes").addEventListener("change", holesMark);
 
 // ---------------------------------------------------------------- nesting
 
