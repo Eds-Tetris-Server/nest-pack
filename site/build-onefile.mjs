@@ -1,6 +1,7 @@
 // Builds the whole nest-pack page into one self-contained .html that works from file://.
 //
 //   node site/build-onefile.mjs <repo root> <out.html> [--small | --tiny]
+//     (the sheet window on: work in progress, not on the public page)
 //     --small: leave out the two 1 MB plate demos (demo-160.json, demo-laser.json)
 //     --tiny: leave out every demo (the page and the packer only)
 //
@@ -150,6 +151,9 @@ const demos = ["demo.json", "demo-160.json", "demo-laser.json", "demo-6995.json"
 const dataUri = (file, type) => `data:${type};base64,${bytes(file).toString("base64")}`;
 
 let html = read("index.html");
+// Work in progress switched on: the last sheets searched together (<html data-window>, see site/page.js).
+if (!html.includes('<html lang="en">')) throw new Error('index.html: no <html lang="en"> to switch the sheet window on');
+html = html.replace('<html lang="en">', '<html lang="en" data-window>');
 const csp = [
   "default-src 'none'",
   `script-src ${sha(lib)} ${sha(boot)} 'wasm-unsafe-eval' blob:`,

@@ -34,8 +34,7 @@ page always runs this version of nest-pack.
 
 The page as one file, to keep or send, that runs offline from `file://`: `node site/build-onefile.mjs . nest-pack.html`
 (everything, about 4.3 MB), with `--small` (without the two 1 MB plate demos) or `--tiny` (no demos, about 1.9 MB). The
-library, the WebAssembly and the licences are inside it. `site/build-artifact.sh OUT` copies the page as the private
-preview serves it.
+library, the WebAssembly and the licences are inside it, and the sheet window (work in progress) is on in it.
 
 ## What it does with an export
 
