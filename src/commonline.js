@@ -9,7 +9,7 @@
 
 import { gap, overlaps, placeLayout } from "./check.js";
 import { isTall } from "./turn.js";
-import { partLoops } from "./format.js";
+import { angleAllowed, partLoops } from "./format.js";
 import { zonesOn } from "./zones.js";
 
 /** mm: how far apart the two edges' middle lines may be. */
@@ -362,6 +362,19 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
     }
     return s;
   };
+  const byId = new Map(data.parts.map((p) => [p.id, p]));
+  // (copy i turned half a turn about the middle of its box, or null where its angles don't allow that: its placement,
+  // as placed, and its edges)
+  const turnedOf = (i) => {
+    const pl = out[i], part = byId.get(pl.id), b = items[i].box, angle = (pl.angle || 0) + 180;
+    if (!angleAllowed(part, angle)) return null;
+    // (turned about c, a point p of the part goes from R(a) p + t to 2c - R(a) p - t = R(a + 180) p + (2c - t))
+    const placement = { ...pl, angle: ((angle % 360) + 360) % 360, x: round3(b.x0 + b.x1 - pl.x), y: round3(b.y0 + b.y1 - pl.y) };
+    const [it] = placeLayout(data, [placement]);
+    if (!it) return null;
+    const { edges } = outlineEdges(it.outline, i, d / 2);
+    return { placement, item: it, edges: edges.filter((e) => e.length + EPS >= MIN_SHARED) };
+  };
   const n = items.length;
   for (let pass = 0; pass < passes; pass++) {
     const before = moves;
@@ -377,44 +390,53 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
         return c.x0 <= b.x1 + reach + d && c.x1 >= b.x0 - reach - d && c.y0 <= b.y1 + reach + d && c.y1 >= b.y0 - reach - d;
       });
       if (!nearby.length) continue;
-      const pairs = pairsOf(part.edges, nearby);
-      if (!pairs.length) continue;
-      const old = sharedAfter(pairs, 0, 0);
-      let deltas = [];
-      for (const { a, e, off } of pairs) {
-        const normal = off - SAFE;
-        if (Math.abs(normal) > reach) continue;
-        const mid = sub(mul(add(e.a, e.b), 0.5), mul(add(a.a, a.b), 0.5));
-        for (const t of [0, dot(sub(e.a, a.b), a.u), dot(sub(e.b, a.a), a.u), dot(mid, a.u)]) {
-          const delta = add(mul(a.n, normal), mul(a.u, t)), len = Math.hypot(delta.x, delta.y);
-          if (len <= reach && len > EPS) deltas.push(delta);
+      // (the poses tried: as it lies, and turned half a turn about its box's middle where its angles allow that, so
+      // another edge faces the neighbours; each then moved so its edges line up)
+      const poses = [{ placement: out[i], item, edges: part.edges }];
+      const turned = turnedOf(i);
+      if (turned) poses.push(turned);
+      const old = sharedAfter(pairsOf(part.edges, nearby), 0, 0);
+      const candidates = [];
+      for (const pose of poses) {
+        const pairs = pairsOf(pose.edges, nearby);
+        if (!pairs.length) continue;
+        let deltas = pose === poses[0] ? [] : [{ x: 0, y: 0 }];
+        for (const { a, e, off } of pairs) {
+          const normal = off - SAFE;
+          if (Math.abs(normal) > reach) continue;
+          const mid = sub(mul(add(e.a, e.b), 0.5), mul(add(a.a, a.b), 0.5));
+          for (const t of [0, dot(sub(e.a, a.b), a.u), dot(sub(e.b, a.a), a.u), dot(mid, a.u)]) {
+            const delta = add(mul(a.n, normal), mul(a.u, t)), len = Math.hypot(delta.x, delta.y);
+            if (len <= reach && len > EPS) deltas.push(delta);
+          }
+        }
+        deltas.sort((p, q) => p.x - q.x || p.y - q.y);
+        deltas = deltas.filter((p, k) => k === 0 || dist(p, deltas[k - 1]) >= 1e-7);
+        deltas.sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
+        for (const delta of deltas.slice(0, 512)) {
+          const gain = sharedAfter(pairs, delta.x, delta.y) - old;
+          if (gain > 1e-6) candidates.push({ gain, delta, pose });
         }
       }
-      deltas.sort((p, q) => p.x - q.x || p.y - q.y);
-      deltas = deltas.filter((p, k) => k === 0 || dist(p, deltas[k - 1]) >= 1e-7);
-      deltas.sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
-      const candidates = [];
-      for (const delta of deltas.slice(0, 512)) {
-        const gain = sharedAfter(pairs, delta.x, delta.y) - old;
-        if (gain > 1e-6) candidates.push({ gain, delta });
-      }
-      candidates.sort((p, q) => q.gain - p.gain);
-      for (const { delta } of candidates.slice(0, 32)) {
+      // (moves as it lies first; turned only where none of those is kept)
+      const first = candidates.filter((c) => c.pose === poses[0]).sort((p, q) => q.gain - p.gain).slice(0, 32);
+      const then = candidates.filter((c) => c.pose !== poses[0]).sort((p, q) => q.gain - p.gain).slice(0, 32);
+      for (const { delta, pose } of [...first, ...then]) {
         if (Date.now() >= until) return finish();
         // (moved to a placement rounded as the layout's are)
-        const dx = round3(out[i].x + delta.x) - out[i].x, dy = round3(out[i].y + delta.y) - out[i].y;
-        const trial = moved(item, dx, dy);
+        const at = pose.placement, x = round3(at.x + delta.x), y = round3(at.y + delta.y), dx = x - at.x, dy = y - at.y;
+        const trial = moved(pose.item, dx, dy);
         if (!fits(trial, i)) continue;
         const keep = { item, edges: part.edges, sheet: savedOn.get(item.sheet) };
         items[i] = trial;
-        part.edges = shiftEdges(keep.edges, dx, dy);
+        part.edges = shiftEdges(pose.edges, dx, dy);
         const now = sheetCuts(items, parts, bySheet.get(item.sheet));
         const newSaved = saved - keep.sheet.saved + now.saved, mat = material();
         const newCost = mat / base - newSaved / total;
         if (mat <= base * 1.01 + EPS && newSaved > saved + 1e-6 && newCost < cost - 1e-12) {
           saved = newSaved; cost = newCost; moves++;
           savedOn.set(item.sheet, now);
-          out[i] = { ...out[i], x: round3(out[i].x + dx), y: round3(out[i].y + dy) };
+          out[i] = { ...at, x, y };
           break;
         }
         items[i] = keep.item;

@@ -143,13 +143,13 @@ test("shareCuts can't cross a no-go zone to share a cut", () => {
   assert.equal(r.layout, layout);
 });
 
-test("shareCuts doesn't turn parts, change sheets or use more than 1 % more material", () => {
-  const data = job([{ ...rect("A", 20, 30), copies: 6 }]);
+test("shareCuts keeps parts on their sheets and at their angles' choices, with at most 1 % more material", () => {
+  const data = job([{ ...rect("A", 20, 30), copies: 6, angles: [0, 180] }]);
   const layout = { placements: [0, 1, 2, 3, 4, 5].map((c) => ({ id: "A", copy: c, sheet: c >> 2, x: 1 + (c % 4) * 25 + (c % 2 ? 20 : 0), y: c % 2 ? 31 : 1, angle: c % 2 ? 180 : 0, check: "A" })) };
   const r = shareCuts(data, layout);
   assert.ok(r.moves > 0);
   assert.deepEqual(checkLayout(data, r.layout).problems, []);
-  r.layout.placements.forEach((p, i) => { assert.equal(p.angle, layout.placements[i].angle); assert.equal(p.sheet, layout.placements[i].sheet); });
+  r.layout.placements.forEach((p, i) => { assert.ok([0, 180].includes(p.angle)); assert.equal(p.sheet, layout.placements[i].sheet); });
   const before = lastSheetUse(data, checkLayout(data, layout).placed), after = lastSheetUse(data, checkLayout(data, r.layout).placed);
   assert.ok(after.sheet + after.used <= (before.sheet + before.used) * 1.01 + 1e-9);
 });
@@ -226,4 +226,17 @@ test("distance 0: the DXF cuts each shared stretch once, on COMMON, and leaves i
   const wide = job([rect("A", 40, 30)], 0.2);
   const wt = toDxf(wide, [{ id: "A", copy: 0, x: 10, y: 10, check: "A" }, { id: "A", copy: 1, x: 50.2, y: 10, check: "A" }], { blocks: false });
   near(dxfLines(wt, DXF_LAYERS.outside).length, 280);
+});
+
+test("shareCuts turns a part half a turn in place when that puts a straight edge against a neighbour's", () => {
+  // (a comb: teeth on its right, flat on its left; two side by side, teeth facing flat: only a turn shares)
+  const comb = { id: "C", copies: 2, w: 30, h: 50, up: "fixed", check: "C", angles: [0, 180],
+    outline: [0, 0, 0, 25, 0, 0, 25, 10, 0, 30, 10, 0, 30, 20, 0, 25, 20, 0, 25, 30, 0, 30, 30, 0, 30, 40, 0, 25, 40, 0, 25, 50, 0, 0, 50, 0] };
+  const data = job([comb]);
+  const layout = { placements: [{ id: "C", copy: 0, x: 1, y: 1, angle: 0, check: "C" }, { id: "C", copy: 1, x: 31.5, y: 1, angle: 0, check: "C" }] };
+  assert.equal(commonLines(data, layout).shared, 0);
+  const r = shareCuts(data, layout);
+  assert.deepEqual(checkLayout(data, r.layout).problems, []);
+  assert.ok(r.layout.placements.some((p) => p.angle === 180));
+  near(commonLines(data, r.layout).saved, 50, 1e-3);
 });
