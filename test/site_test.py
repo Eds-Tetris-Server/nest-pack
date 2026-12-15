@@ -207,6 +207,17 @@ async def steps(browser, url, export, seconds):
     yield "the page fits the window", await browser.js("document.documentElement.scrollWidth <= innerWidth")
     await shot("done")
 
+    # A sheet taller than wide is drawn lying, as a wide one is: its pictures are wider than tall
+    tall = json.loads(text)
+    sheet = tall["settings"]["sheet"]
+    sheet["width"], sheet["height"] = min(sheet["width"], sheet["height"]), max(sheet["width"], sheet["height"]) * 1.5
+    await browser.js(paste(json.dumps(tall)))
+    drawn = await wait_for(browser, CHECK, 120)
+    yield "a tall sheet is drawn lying", (bool(drawn) and drawn.get("type") != "timeout" and drawn["problems"] == [] and await browser.js(
+        f"""[...document.querySelectorAll('#nestview svg')].every((s) => {{ const [, , w, h] = s.getAttribute('viewBox').split(' ').map(Number);
+          return w > h && Math.abs(w - 8 - {sheet["height"]}) < 0.01; }})"""))
+    await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+
     # Nest's Link box: the page link with the export after #nest=, with only %, # and spaces encoded.
     link = url + "#nest=" + text.replace("%", "%25").replace("#", "%23").replace(" ", "%20")
     await browser.go("about:blank")

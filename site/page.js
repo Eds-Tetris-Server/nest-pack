@@ -83,13 +83,12 @@ const SHEET_WINDOW = document.documentElement.hasAttribute("data-window")
   ? { sheets: 1000, seconds: 30, share: 1, margin: 0.1 } : null;
 
 function drawLive(frame) {
-  $("nestliveview").innerHTML = frameSvg(data, frame);
+  // (a sheet taller than wide is drawn lying, as it is packed, so it fits the page as a wide one does)
+  $("nestliveview").innerHTML = frameSvg(data, frame, { lying: true });
   $("nestliveview").classList.toggle("window", frame.window != null && frame.sheet > frame.window);
   // (one short line of about the same length whatever happens, so the page doesn't jump: the part's name and the
   // overlaps are in the picture)
   const line = $("nestlivestate");
-  // (a sheet taller than wide is packed along its long edge, so its parts are pressed down)
-  const toward = data.settings.sheet.height > data.settings.sheet.width ? "down" : "to the left";
   line.classList.add("ticker");
   line.classList.toggle("stuck", frame.stage === "gave up");
   if (frame.stage === "fill" || frame.stage === "full") {
@@ -101,14 +100,14 @@ function drawLive(frame) {
     line.textContent = `Try ${frame.pass + 1} · ${sheets} · ` + (
       frame.stage === "move" ? `moving ${frame.part} to an earlier sheet` :
       frame.stage === "swap" ? `swapping ${frame.part} with a part on an earlier sheet` :
-      `pressing the last sheet ${toward}`);
+      "pressing the last sheet to the left");
     return;
   }
   line.textContent = `Try ${frame.pass + 1} · sheet ${frame.sheet + 1} · ` + (
     frame.stage === "gave up" ? "a part got stuck, kept for later" :
     frame.stage === "place" ? "placing the parts" :
     frame.stage === "push" ? "pushing a part in" :
-    `pressing ${toward}`);
+    "pressing to the left");
 }
 
 /** The next frame to show: the rest of the try being played, then the newest finished try (see above). */
@@ -171,7 +170,7 @@ function showState() {
 function showBest() {
   const check = checkLayout(data, best.layout);
   best.use = lastSheetUse(data, check.placed);
-  $("nestview").innerHTML = svg(data, check.placed, best.sheets);
+  $("nestview").innerHTML = svg(data, check.placed, best.sheets, 0, { lying: true });
   // nest-pack's layout carries the settings it was made for, so Nest can tell one made for another sheet or distance.
   const text = JSON.stringify(best.layout);
   $("nestout").value = check.problems.length ? "" : text;
@@ -236,7 +235,7 @@ function start() {
   tries = 0;
   ended = "";
   started = performance.now();
-  $("nestview").innerHTML = svg(data, [], 1);
+  $("nestview").innerHTML = svg(data, [], 1, 0, { lying: true });
   $("nestout").value = "";
   $("nestcopy").disabled = true;
   $("nestdxf").disabled = true;

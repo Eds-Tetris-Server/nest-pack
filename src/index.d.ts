@@ -87,9 +87,10 @@ export function gap(a: { outline: Point[]; holes: Point[][] }, b: { outline: Poi
 export function gapEveryPiece(a: { outline: Point[]; holes: Point[][] }, b: { outline: Point[]; holes: Point[][] }): number;
 export function area(loop: Point[]): number;
 export function box(loop: Point[]): { x0: number; y0: number; x1: number; y1: number };
-export function svg(data: ExportData, placed: PlacedPart[], sheets: number, from?: number): string;
+/** lying: a sheet taller than wide is drawn a quarter turn clockwise (its bottom edge on the left), as it is packed. */
+export function svg(data: ExportData, placed: PlacedPart[], sheets: number, from?: number, options?: { lying?: boolean }): string;
 /** A frame of startNesting's onFrame as one <svg>: overlapping parts get class "hot", where they overlap class "clash". */
-export function frameSvg(data: ExportData, frame: Frame): string;
+export function frameSvg(data: ExportData, frame: Frame, options?: { lying?: boolean }): string;
 
 /** The layers toDxf draws on. */
 export const DXF_LAYERS: { outside: "CUT-OUTSIDE"; inside: "CUT-INSIDE"; sheet: "SHEET"; zones: "NO-GO"; labels: "LABEL" };

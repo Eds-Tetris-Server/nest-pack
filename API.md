@@ -152,10 +152,12 @@ nest-pack's own layouts are already checked; you call this for `placed` and `mis
 
 ## svg
 
-`svg(data, placed, sheets, from?)` → text
+`svg(data, placed, sheets, from?, { lying }?)` → text
 
 Draws the sheets as SVG, one `<svg>` per sheet, ready for `innerHTML` (names are escaped). `placed` comes from `checkLayout`; `[]` draws empty
-sheets. `from` (default 0) is which sheet the first one drawn is, for its no-go zones.
+sheets. `from` (default 0) is which sheet the first one drawn is, for its no-go zones. `lying: true` draws a sheet taller than wide a quarter
+turn clockwise, its bottom edge on the left, as it is packed: it then fits a page laid out for wide sheets (the picture only; the layout
+keeps the sheet as the export has it).
 
 Sizes are in mm by `viewBox`, so the picture fills its container. Style it yourself with these classes: `sheet`, `margin`, `zone`, `part`
 (with `k0` to `k5`, a colour per kind of part), `sheetname`, `label`.
@@ -223,7 +225,7 @@ Give `onFrame` to show the packing as it happens. One worker does the watched pa
 | `fill`, `full` | With [`settings.partsInHoles`](FORMAT.md#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4): `part` went into a hole, or no more fit. Also has `host`, `copy` and `inside`: whose hole, which copy, and how many are in it. |
 | `window`, `move`, `swap` | With `sheetWindow`: the last sheets are pressed together, `part` is moved to an earlier sheet, or swapped with one there. Also has `window`: the first sheet of it (`sheet` is its last). |
 
-- **`frameSvg(data, frame)`** → text: the sheet being filled (with `window`, each of its sheets), drawn as [`svg`](#svg) does. Parts that overlap also get the class `hot`, and a `clash`
+- **`frameSvg(data, frame, { lying }?)`** → text: the sheet being filled (with `window`, each of its sheets), drawn as [`svg`](#svg) does (`lying` too). Parts that overlap also get the class `hot`, and a `clash`
   path, red unless you style it, lies over where they do.
 - **A frame's `layout` is only for showing.** Parts overlap in it.
 - Frames come faster than you can draw: keep the latest and draw it in `requestAnimationFrame`.

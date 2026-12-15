@@ -6,6 +6,7 @@ import { box, gap, place } from "./check.js";
 import { svg, TITLE } from "./draw.js";
 import { partLoops } from "./format.js";
 import { zonesOn } from "./zones.js";
+import { isTall, turnData, turnPlacement } from "./turn.js";
 
 /** The no-go zones of a sheet as { outline, holes }, the same objects each time (what is worked out for them is kept). */
 const zoneItems = new WeakMap();
@@ -85,9 +86,13 @@ function framePlaced(data, frame, sheet = frame.sheet) {
 
 /**
  * One <svg> of the sheet a frame is filling, as svg() draws it, plus: class "hot" on the parts that overlap another or a
- * no-go zone (or are too close to it), and a path of class "clash" over where they do.
+ * no-go zone (or are too close to it), and a path of class "clash" over where they do. `lying`: as svg()'s.
  */
-export function frameSvg(data, frame) {
+export function frameSvg(data, frame, { lying = false } = {}) {
+  if (lying && isTall(data)) {
+    const placements = frame.layout.placements.map((p) => turnPlacement(p, data));
+    return frameSvg(turnData(data), { ...frame, layout: { ...frame.layout, placements } });
+  }
   // (the window: each of its sheets, the first to the last)
   const first = frame.window ?? frame.sheet;
   let out = "";
