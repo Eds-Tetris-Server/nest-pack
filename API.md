@@ -120,6 +120,10 @@ gives it. All options are optional:
 | `sheets` | How many sheets it uses. |
 | `tries` | How many tries so far. |
 | `tooBig` | The ids of parts that fit on no sheet at any allowed angle. |
+| `commonLine` | With [`settings.commonLine`](FORMAT.md#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4): `{ shared, saved, total }`, mm: how long the shared cuts are, how much less there is to cut with them, and all the cutting without. |
+
+With `settings.commonLine`, every best has had its parts moved a little, where that lines up more straight edges to cut once
+(at most 1 % more material, never another sheet); see [`commonLines`](#commonlines).
 
 **`done`** is a promise. It gives `{ layout, sheets, tooBig, tries, stopped, none }`: the last best, and
 
@@ -152,7 +156,7 @@ nest-pack's own layouts are already checked; you call this for `placed` and `mis
 
 ## svg
 
-`svg(data, placed, sheets, from?, { lying }?)` → text
+`svg(data, placed, sheets, from?, { lying, common }?)` → text
 
 Draws the sheets as SVG, one `<svg>` per sheet, ready for `innerHTML` (names are escaped). `placed` comes from `checkLayout`; `[]` draws empty
 sheets. `from` (default 0) is which sheet the first one drawn is, for its no-go zones. `lying: true` draws a sheet taller than wide a quarter
@@ -160,7 +164,18 @@ turn clockwise, its bottom edge on the left, as it is packed: it then fits a pag
 keeps the sheet as the export has it).
 
 Sizes are in mm by `viewBox`, so the picture fills its container. Style it yourself with these classes: `sheet`, `margin`, `zone`, `part`
-(with `k0` to `k5`, a colour per kind of part), `sheetname`, `label`.
+(with `k0` to `k5`, a colour per kind of part), `sheetname`, `label`, and `common`: the shared cuts, when `common` is
+`commonLines(...).sheets`.
+
+## commonLines
+
+`commonLines(data, layout, placed?)` → `{ sheets: [{ sheet, paths, shared, total, saved }], shared, total, saved, fraction }`
+
+Common-line cutting ([`settings.commonLine`](FORMAT.md#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4)): the
+cuts two parts share in a layout, the export's `kerf` (else its `distance`) being the cut's width. `paths` are the shared cuts, each a list of
+`{ x, y }` down the middle between the two parts, in the sheet's frame. `total` (mm) is every outline and hole, cut on its own;
+`saved` how much less there is to cut when each shared stretch is cut once; `fraction` = saved / total. `placed`, from
+`checkLayout`, if you have it. Works on any layout, whatever made it.
 
 ## lastSheetUse
 
@@ -184,6 +199,7 @@ it on layer `0`, turned by its angle and moved: one object per copy in a CAD pro
 | --- | --- |
 | `CUT-OUTSIDE` (`outside`) | The parts' outlines. |
 | `CUT-INSIDE` (`inside`) | Their holes: cut these first. |
+| `COMMON` (`common`) | With `settings.commonLine` (or the `common` option): the shared cuts, each once, down the middle between two parts, where the tool's middle goes. With a kerf (`settings.kerf`, else the distance), `CUT-OUTSIDE` keeps every outline whole: in CAM, cut `COMMON` with no tool compensation instead of those stretches of the outlines. With kerf 0 (the drawn lines are the tool's path), those stretches are left out of `CUT-OUTSIDE` (such a copy is written out, not as an `INSERT`, in open pieces), so the file is cut as it is. |
 | `SHEET` | Each sheet's edges (`frame`), to see where a sheet starts and ends: don't cut it. |
 | `NO-GO`, `LABEL` | Only with the options below, for looking at: don't cut them. |
 
@@ -196,6 +212,7 @@ it on layer `0`, turned by its angle and moved: one object per copy in a CAD pro
 | `zones` | `false` | The no-go zones, on `NO-GO` (as straight pieces). |
 | `labels` | `false` | Each copy's id at the middle of its box, 5 mm text, on `LABEL`. |
 | `splineTolerance` | | mm: splines as polyline points within this, for software that can't read DXF splines. |
+| `common` | `settings.commonLine` | The shared cuts, on `COMMON`. |
 
 It throws an Error (its message is for the user) when `checkLayout` finds a problem: a layout that breaks a rule isn't cut. The
 drawing is the export's shapes, so it is only as right as they are: parts cut straight through. A part the feature
@@ -260,6 +277,7 @@ The other exports are there to use, but **may change in any version**. If you ne
 
 | | |
 | --- | --- |
+| `shareCuts(data, layout, { until }?)` | Common-line cutting: moves parts of a checked layout a little so more edges share a cut, as every best gets with `settings.commonLine`. `{ layout, moves, saved, total }`; check the layout it gives. |
 | `partLoops(part, kind)` | A part's `{ outline, holes }` as polygons that hold all of it. `kind`: `"coarse"` (within `COARSE`, 0.1 mm), `"dense"` (within `DENSE`, 0.001 mm, arcs kept) or a tolerance. |
 | `loopPolygon(loop, { tol, keepArcs, hole })` | The same for one loop. Throws when the loop is wrong. |
 | `sampleLoops(part, count)` | Points on the true curves. |

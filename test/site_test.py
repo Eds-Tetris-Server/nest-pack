@@ -252,6 +252,30 @@ async def steps(browser, url, export, seconds):
         f"JSON.stringify(JSON.parse(document.getElementById('nestin').value)) === JSON.stringify({json.dumps(json.loads(text))})")
     yield "the address is back to the plain page", await browser.js(f"location.href === {json.dumps(url)}")
     await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+
+    # Common-line cutting: an export that asks for it (from a Link too) gets its cuts shared, and the page says what the
+    # shared cuts save and draws them; the page has no box of its own for it (it runs the job as it is). Four 60 x 40 plates, 0.2 mm apart, on a sheet that holds them.
+    plates = {"format": "nest-layout 4", "units": "mm", "settings": {"sheet": {"width": 300, "height": 200, "margin": 1}, "distance": 0.2,
+              "commonLine": True}, "parts": [{"id": "Plate", "copies": 4, "w": 60, "h": 40, "up": "any", "check": "plate",
+              "outline": [0, 0, 0, 60, 0, 0, 60, 40, 0, 0, 40, 0]}]}
+    await browser.go("about:blank")
+    await browser.open_link(url + "#nest=" + json.dumps(plates, separators=(",", ":")).replace(" ", "%20"))
+    shared = await wait_for(browser, """(() => { const t = document.getElementById('neststate').textContent;
+      return /Shared cuts: \\d+% less cutting/.test(t) && document.querySelectorAll('#nestview path.common').length ?
+        { text: t } : null; })()""", 60)
+    await shot("common")
+    yield "common-line cutting: as the export says, the shared cuts are drawn and counted", (
+        bool(shared) and shared.get("type") != "timeout")
+    await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+    # With a kerf under the distance (settings.kerf), shared edges closer than the distance: the layout still checks.
+    kerfed = {**plates, "settings": {**plates["settings"], "distance": 2, "kerf": 0.2}}
+    await browser.go("about:blank")
+    await browser.open_link(url + "#nest=" + json.dumps(kerfed, separators=(",", ":")).replace(" ", "%20"))
+    kerf = await wait_for(browser, """(() => /Shared cuts: \\d+% less cutting/.test(document.getElementById('neststate').textContent) &&
+      document.getElementById('nestout').value !== '' ? document.getElementById('neststate').textContent : null)()""", 60)
+    yield f"common-line cutting with a kerf: the cuts are shared and the layout passes ({str(kerf)[:60]!r})", (
+        isinstance(kerf, str))
+    await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
     await browser.go("about:blank")
     await browser.open_link(url + "#demo")
     demo = await wait_for(browser, CHECK, 120)

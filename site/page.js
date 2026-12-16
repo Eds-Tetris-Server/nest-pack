@@ -1,7 +1,7 @@
 // The nest-pack page: paste the export from Nest's External tab (or open its Link), nest it with nest-pack (../src/,
 // the same files as the package), show the best layout so far.
 // (only what API.md promises, so any other tool can do all this page does: test/api-doc.test.js)
-import { parseExport, startNesting, canWatch, checkLayout, lastSheetUse, svg, frameSvg, toDxf } from "../src/index.js";
+import { parseExport, startNesting, canWatch, checkLayout, lastSheetUse, svg, frameSvg, toDxf, commonLines } from "../src/index.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -32,6 +32,7 @@ addEventListener("hashchange", fromHash);
 
 // Parts in holes is the export's (settings.partsInHoles): the box shows what an export says when it is pasted or loaded,
 // and what the box says is what gets packed; set otherwise than the export says, it reads "(override)".
+// (Common-line cutting and its kerf are only the export's: the page runs the job as it is.)
 let holesSaid;
 function holesFromExport(text) {
   holesSaid = undefined;
@@ -169,8 +170,11 @@ function showState() {
   $("nesthead").textContent = head;
   const use = best && best.use ?
     `${Math.round(best.use.efficiency * 100)}% packed, ${Math.round(best.use.free)} mm free on the ${best.sheets === 1 ? "sheet" : "last sheet"}. ` : "";
+  // (common-line cutting: how much less there is to cut)
+  const cl = best && best.commonLine;
+  const shared = cl && cl.total > 0 ? `Shared cuts: ${Math.round((100 * cl.saved) / cl.total)}% less cutting (${Math.round(cl.saved)} mm). ` : "";
   // (what to do next, or why it ended, on a line of its own: #neststate keeps the line break)
-  $("neststate").textContent = use + `${plural(tries, "try", "tries")} in ${seconds} s.\n` +
+  $("neststate").textContent = use + shared + `${plural(tries, "try", "tries")} in ${seconds} s.\n` +
     (ended || "Press Stop when result is adequate.");
   $("nestcard").classList.toggle("finished", !!ended);
   $("neststop").hidden = !!ended;
@@ -179,7 +183,8 @@ function showState() {
 function showBest() {
   const check = checkLayout(data, best.layout);
   best.use = lastSheetUse(data, check.placed);
-  $("nestview").innerHTML = svg(data, check.placed, best.sheets, 0, { lying: true });
+  const common = data.settings.commonLine ? commonLines(data, best.layout, check.placed).sheets : undefined;
+  $("nestview").innerHTML = svg(data, check.placed, best.sheets, 0, { lying: true, common });
   // nest-pack's layout carries the settings it was made for, so Nest can tell one made for another sheet or distance.
   const text = JSON.stringify(best.layout);
   $("nestout").value = check.problems.length ? "" : text;

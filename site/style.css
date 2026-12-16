@@ -144,3 +144,4 @@ footer { padding-top: 1.6rem !important; padding-bottom: 2rem !important; font-s
 
 /* the run's figures, then on a line of its own what to do next or why it ended */
 #neststate { white-space: pre-line; }
+.nestview .common { stroke: var(--accent, #0a8); stroke-width: 3; stroke-linecap: round; }
