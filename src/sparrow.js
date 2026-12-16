@@ -2,7 +2,7 @@
 // to WebAssembly by engine-sparrow/build-wasm.sh into src/sparrow/). A first pass gives a whole layout within seconds;
 // passes with other seeds and more effort follow, on the helper workers when there are any, and the best one is kept.
 import { partLoops, allowedAngles, COARSE } from "./format.js";
-import { checkLayout, lastSheetUse, placeLayout } from "./check.js";
+import { checkLayout, lastSheetUse, place, placeLayout } from "./check.js";
 import { initSync, solve_json, solve_json_watch, fill_json, fill_json_watch } from "./sparrow/glue.js";
 import { WASM } from "./sparrow/wasm.js";
 import { QUIET } from "./packer.js";
@@ -295,6 +295,28 @@ function slant(part, sheet) {
   slanted.set(part, [deg, deg + 180]);
 }
 
+/**
+ * Whether a part fits inside the sheet's margins at some angle a pass may give it: its grain's, or its quarter turns,
+ * 45° steps and slant (`anglesFor`), turned over too when it may be. At a set angle a part fits a rectangle when its
+ * box does, so this is exact for the angles the engine tries; the outline is the coarse one, which lies inside what the
+ * engine packs, so a part that fits is never called too big. No-go zones are left out (they only take room away).
+ */
+export function fitsSheet(part, sheet) {
+  const W = sheet.width - 2 * sheet.margin + 1e-6, H = sheet.height - 2 * sheet.margin + 1e-6;
+  slant(part, sheet);
+  const angles = part.angles ? allowedAngles(part) : [...anglesFor(part), ...anglesFor(part, 45)];
+  // (a turned-over copy lies at a + 2·mirror + 180 after x → −x, as the engine turns it (request's `mirror`, 90 unless
+  // set), and a mirrored box at an angle is the part's at minus that angle; minus a too, to be generous)
+  const mirror = !part.angles && squared(part).angle ? 90 - squared(part).angle : 90;
+  const all = part.up === "any" ? [...angles, ...angles.flatMap((a) => [-a, -(a + 2 * mirror + 180)])] : angles;
+  const outline = partLoops(part, "coarse").outline;
+  return all.some((a) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of place(outline, a, 0, 0)) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+    return x1 - x0 <= W && y1 - y0 <= H;
+  });
+}
+
 /** Where a watched pass's frames go (`watch`): one sink at a time, set before the pass runs here. */
 let frameSink = null;
 
@@ -403,7 +425,10 @@ export function holesPlan(data, options = {}) {
   // frames (engine-sparrow's FillFrame) to options.onFrame, or (a helper's task with watch: true) to the sink (`watch`)
   const { onFrame, ...rest } = options;
   const sink = onFrame || (data.watch ? frameSink : null);
-  const req = fillRequest(data, { poles: FILL_POLES, smallFirst: true, ...rest });
+  // (a part that fits on no sheet is no host: what went in its holes would be left out with it)
+  const sheet = data.settings.sheet;
+  const nowhere = new Set(data.parts.flatMap((p, i) => (fitsSheet(p, sheet) ? [] : [i])));
+  const req = fillRequest(data, { poles: FILL_POLES, smallFirst: true, nowhere, ...rest });
   const text = sink
     ? fill_json_watch(JSON.stringify({ ...req, frame_ms: FRAME_MS }), (t) => sink(JSON.parse(t)))
     : fill_json(JSON.stringify(req));

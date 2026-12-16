@@ -151,8 +151,11 @@ test("fill: a filled part turns as freely as its host (a plate that only fits on
   assert.deepEqual(result.tooBig, []);
   assert.equal(result.best.layout.placements.length, 2);
   assert.deepEqual(checkLayout(data, result.best.layout).problems, []);
-  // with a grain along the width, the filled part keeps the angles that keep both on it
-  const grained = parsed(exportOf([{ ...diamond, angles: [0, 180] }, { ...disc, angles: [0, 180] }]));
+  // with a grain along the width, the filled part keeps the angles that keep both on it (on a sheet it fits at those
+  // angles: on the 580 mm one it fits nowhere, so it is no host)
+  const grained = parsed(exportOf([{ ...diamond, angles: [0, 180] }, { ...disc, angles: [0, 180] }],
+    { sheet: { width: 1000, height: 1000, margin: 10 }, distance: 7, grain: "width" }));
+  assert.deepEqual(sparrow.holesPlan(parsed(exportOf([{ ...diamond, angles: [0, 180] }, { ...disc, angles: [0, 180] }]))), []);
   const g = applyFill(grained, sparrow.holesPlan(grained));
   const host = g.data.parts.find((p) => p.id.startsWith("Diamond#"));
   assert.deepEqual(host.angles, [0, 180]);
@@ -275,4 +278,30 @@ test("settings.partsInHoles (nest-layout 4): the export says whether parts go in
   // only in nest-layout 4: a nest-layout 3 export with it is refused, as with no-go zones and a sheet limit
   assert.match(parseExport({ ...job(true), format: "nest-layout 3" }).error, /nest-layout 4/);
   assert.equal(parseExport({ ...job(undefined), format: "nest-layout 3" }).error, undefined);
+});
+
+// A part that fits on no sheet at any angle it may take is never a host: what the fill put in its holes went with it,
+// and copies that fit easily were left out as "too big". A plate bigger than the sheet (500 x 250: no angle gets it
+// inside 390 x 290) with a hole that holds every insert, and a frame that fits, with a smaller hole.
+test("fill: a part that fits on no sheet is no host, so the parts that would go in its holes are packed", async () => {
+  const rect = (w, h) => [0, 0, 0, w, 0, 0, w, h, 0, 0, h, 0];
+  const hole = (x0, y0, x1, y1) => [x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0];
+  const data = parsed({
+    format: "nest-layout 4", units: "mm",
+    settings: { sheet: { width: 400, height: 300, margin: 5 }, distance: 2, partsInHoles: true },
+    parts: [
+      { id: "big", copies: 1, w: 500, h: 250, up: "any", check: "b", outline: rect(500, 250), holes: [hole(50, 50, 450, 200)] },
+      { id: "frame", copies: 1, w: 200, h: 150, up: "any", check: "f", outline: rect(200, 150), holes: [hole(30, 30, 130, 120)] },
+      { id: "insert", copies: 8, w: 40, h: 40, up: "any", check: "i", outline: rect(40, 40) },
+    ],
+  });
+  const plan = sparrow.holesPlan(data);
+  assert.ok(!plan.some((f) => f.host === "big"), "nothing goes in the big plate's hole");
+  assert.ok(plan.some((f) => f.host === "frame"), "the frame's hole still takes inserts");
+  const result = await sparrow.pack(data, { maxTries: 4, seed: 1, fillHoles: true });
+  assert.deepEqual(result.tooBig, ["big"]);
+  const check = checkLayout(data, result.best.layout);
+  assert.deepEqual(check.problems, []);
+  assert.deepEqual(check.missing.map((m) => m.id), ["big"], "every copy but the big plate's placed");
+  assert.ok(inHoles(data, result.best.layout) >= 1, "an insert in the frame's hole");
 });

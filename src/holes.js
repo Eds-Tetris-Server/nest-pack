@@ -175,13 +175,16 @@ export function applyFill(data, plan) {
   return { data: { ...data, parts }, expand, moved };
 }
 
-/** The engine's fill request (engine-sparrow's FillRequest) for an export. */
-export function fillRequest(data, { seed = 1, samples, poles, smallFirst = false } = {}) {
+/**
+ * The engine's fill request (engine-sparrow's FillRequest) for an export. `nowhere`: the indices of parts that fit on
+ * no sheet, neither hosts nor contents (what went in their holes would be left out with them).
+ */
+export function fillRequest(data, { seed = 1, samples, poles, smallFirst = false, nowhere = new Set() } = {}) {
   const D = data.settings.distance;
   const side = smallestSide(data);
   const quarter = (p) => allowedAngles(p).every((a) => a % 90 === 0);
   const loops = data.parts.map((p) => partLoops(p, "coarse"));
-  const holes = data.parts.map((p, i) => (quarter(p) ? roomyHoles(loops[i].holes, D, side) : []));
+  const holes = data.parts.map((p, i) => (quarter(p) && !nowhere.has(i) ? roomyHoles(loops[i].holes, D, side) : []));
   // the biggest room in any hole (its box after the distance, sides sorted): a part whose box can't fit it is not
   // read in for the fill (reading parts in is most of the fill's time, and the big ones are the slow ones)
   const rooms = holes.flat().flatMap((h) => shrink(h, D)).map((h) => { const b = boxOf(h); return [Math.min(b.w, b.h), Math.max(b.w, b.h)]; });
@@ -205,7 +208,7 @@ export function fillRequest(data, { seed = 1, samples, poles, smallFirst = false
       copies: p.copies,
       angles: allowedAngles(p),
       flip: p.up === "any",
-      content: (quarter(p) || turnsWith(p)) && fits(p, i),
+      content: (quarter(p) || turnsWith(p)) && fits(p, i) && !nowhere.has(i),
     })),
   };
 }
