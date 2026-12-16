@@ -139,3 +139,16 @@ test("toDxf with a kerf and common-line cutting: the shared cut once, down the m
   // another kerf than the layout's: refused
   assert.throws(() => toDxf(data, layout, { kerf: 0.3 }), /0\.2 mm/);
 });
+
+test("a gear (involute splines as chords, almost straight inside corners): the cut path d off it everywhere", async () => {
+  const fs = await import("node:fs");
+  const { parseExport } = await import("../src/format.js");
+  const { data } = parseExport(fs.readFileSync(new URL("../site/demo-6995.json", import.meta.url), "utf8"));
+  const gear = data.parts.find((p) => p.id === "Plate, Alu, 10DP Gear 50t");
+  const ring = loopPolygon(gear.outline, { tol: 0.0002 });
+  const [l] = offsetLoop(gear.outline, 0.075);
+  for (const p of points(l)) {
+    const g = distance(p, ring);
+    assert.ok(g > 0.075 - 0.003 && g < 0.075 + 0.003, `(${p.x}, ${p.y}) is ${g} from the gear`);
+  }
+});

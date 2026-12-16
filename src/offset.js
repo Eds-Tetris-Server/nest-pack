@@ -61,7 +61,7 @@ function meet(A, B, v) {
   let found = [];
   if (!A.c && !B.c) {
     const t = sub(A.b, A.a), u = sub(B.b, B.a), den = cross(t, u);
-    if (Math.abs(den) < EPS) return null;
+    if (Math.abs(den) < 1e-12 * len(t) * len(u)) return null;
     found = [add(A.a, mul(t, cross(sub(B.a, A.a), u) / den))];
   } else if (!A.c || !B.c) {
     const L = A.c ? B : A, C = A.c ? A : B;
@@ -98,7 +98,7 @@ function exactOffset(poly, d) {
     const [t0, t1] = tangents(pc);
     if (!pc.c) {
       const nr = { x: t0.y, y: -t0.x };
-      moved.push({ a: add(pc.p, mul(nr, d)), b: add(pc.q, mul(nr, d)), t0, t1, len: len(sub(pc.q, pc.p)) });
+      moved.push({ a: add(pc.p, mul(nr, d)), b: add(pc.q, mul(nr, d)), t0, t1, len: len(sub(pc.q, pc.p)), grow: 0 });
       continue;
     }
     const ccw = pc.sweep > 0, r = ccw ? pc.r + d : pc.r - d;
@@ -111,11 +111,14 @@ function exactOffset(poly, d) {
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n, A = moved[i], B = moved[j], v = P[i].q;
     const turn = Math.atan2(cross(A.t1, B.t0), dot(A.t1, B.t0));
-    if (Math.abs(turn) < 1e-9) { B.a = A.b; continue; }
+    // (all but straight on: the two ends, d·turn apart at most, meet half way)
+    if (Math.abs(turn) < 1e-6) { const x = mul(add(A.b, B.a), 0.5); A.b = x; B.a = x; continue; }
     // (an outside corner between two chords that hardly turns, as of a spline: mitred, d·turn²/8 off the arc)
     if (turn > 0 && (A.c || B.c || d * turn * turn > 0.0008)) { joins[i] = Math.tan(turn / 4); continue; }
     const x = meet(A, B, v);
     if (!x || len(sub(x, v)) > 10 * d + 1) return null;
+    // (a mitre makes both chords a little longer, by d·tan(turn / 2))
+    if (turn > 0) { const g = d * Math.tan(turn / 2) + 1e-9; A.grow += g; B.grow += g; }
     A.b = x; B.a = x;
   }
   // every piece still runs its own way, no further than it did
@@ -125,7 +128,7 @@ function exactOffset(poly, d) {
     let b = 0;
     if (!m.c) {
       const along = dot(sub(m.b, m.a), m.t0);
-      if (along <= EPS || along > m.len + d) return null;   // (a mitre makes it a little longer)
+      if (along <= EPS || along > m.len + m.grow + 1e-6) return null;
     } else {
       const t = turned(m.c, m.a, m.b, m.ccw);
       if (Math.abs(t) <= EPS || Math.abs(t) > Math.abs(m.sweep) + 1e-6) return null;
@@ -155,7 +158,9 @@ function clipperOffset(poly, d, hole) {
   const o = new ClipperLib.ClipperOffset(2, CHORD * S), res = new ClipperLib.Paths();
   o.AddPath(path, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
   o.Execute(res, (hole ? -d : d) * S);
-  return res.map((r) => ({
+  // (an inside corner leaves a spike back to the loop's own point, which the offset's union keeps when it has no width:
+  // cleaned off, with what lies within 0.0001 mm of the line through its neighbours)
+  return ClipperLib.Clipper.CleanPolygons(res, 0.0001 * S).filter((r) => r.length > 2).map((r) => ({
     area: ClipperLib.Clipper.Area(r) / (S * S),
     loop: r.map((p) => ({ x: p.X / S, y: p.Y / S, b: 0 })),
   }));
