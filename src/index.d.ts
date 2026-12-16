@@ -124,7 +124,12 @@ export interface DxfOptions {
   splineTolerance?: number;
   /** The shared cuts of common-line cutting, each once, on COMMON (default: when settings.commonLine is true). */
   common?: boolean;
+  /** mm: draw the cut paths of a tool that cuts this wide on the line (a laser), so the parts come out true: outlines
+   * kerf / 2 out, holes kerf / 2 in, outside corners rounded. With common-line cutting it must be the export's kerf. */
+  kerf?: number;
 }
+/** Kerf compensation: a loop (flat triples) moved d mm off the material, out for an outline, in for a hole. */
+export function offsetLoop(loop: number[] | unknown[], d: number, hole?: boolean): unknown[][];
 /** The layout as DXF text (R2000, mm) to cut from. Throws when the layout breaks a rule. */
 export function toDxf(data: ExportData, layout: Layout | Placement[], options?: DxfOptions): string;
 

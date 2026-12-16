@@ -1,10 +1,12 @@
 // A layout as a DXF drawing to cut from: every placed copy's outline and holes, exact (lines, arcs with their bulges,
-// splines as splines), in mm, sheet by sheet. DXF R2000 (AC1015), the oldest version with LWPOLYLINE and SPLINE.
+// splines as splines), in mm, sheet by sheet. DXF R2000 (AC1015), the oldest version with LWPOLYLINE and SPLINE. Or, with
+// a kerf, the cut paths: each outline half the kerf outside its part and each hole half the kerf inside it (offset.js).
 
 import { checkLayout } from "./check.js";
 import { splineAt } from "./format.js";
 import { zoneLoops } from "./zones.js";
 import { COLLINEAR, commonLines, kerfOf } from "./commonline.js";
+import { offsetLoop } from "./offset.js";
 
 /**
  * Layers: what is cut on the outside of parts, what inside them (cut first), the shared cuts of common-line cutting (each
@@ -91,11 +93,18 @@ const blockName = (i, id, flip) => `P${i + 1} ${String(id).replace(/[<>/\\":;?*|
  * Options: sheet, gap (50), blocks (true: each part a block, each copy an INSERT of it, so a copy is one object in a CAD
  * program; false: every copy's loops written out), frame (true: the sheets' edges), zones (draw the no-go zones), labels
  * (each copy's id, at the middle of its box), splineTolerance (mm: splines as polyline points within it, for software
- * without SPLINE), common (the shared cuts on COMMON; by default when the export asks for common-line cutting).
+ * without SPLINE), common (the shared cuts on COMMON; by default when the export asks for common-line cutting), kerf
+ * (mm: draw the cut paths of a tool that cuts this wide on the line, such as a laser, so the parts come out true: each
+ * outline kerf / 2 outside its part, each hole kerf / 2 inside it, outside corners rounded by kerf / 2; splines become
+ * chords. With common-line cutting it must be the export's kerf, and the shared stretches are left out of the outlines).
  */
-export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = true, zones = false, labels = false, splineTolerance, common = data.settings.commonLine === true } = {}) {
+export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = true, zones = false, labels = false, splineTolerance, common = data.settings.commonLine === true, kerf = 0 } = {}) {
   const check = checkLayout(data, layout);
   if (check.problems.length) throw new Error(`The layout can't be cut: ${check.problems[0]}`);
+  if (!(kerf >= 0)) throw new Error("The kerf must be 0 or more mm.");
+  if (kerf > 0 && common && data.settings.commonLine === true && Math.abs(kerf - kerfOf(data)) > 1e-9) {
+    throw new Error(`The kerf to cut with (${kerf} mm) is not the one the layout shares cuts for (${kerfOf(data)} mm).`);
+  }
   const placements = (Array.isArray(layout) ? layout : layout.placements).filter((p) => sheet === undefined || (p.sheet ?? 0) === sheet);
   const parts = new Map(data.parts.map((p) => [p.id, p]));
   const { width, height } = data.settings.sheet;
@@ -127,10 +136,27 @@ export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = tr
     const a = (angle * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
     return (x, y) => { const X = flip ? part.w - x : x; return { x: X * c - y * s + dx, y: X * s + y * c + dy }; };
   };
-  /** A part's outline and holes, moved by `at`. */
+  /**
+   * What is cut of a part, in its own frame: its outline and holes, or with a kerf the cut paths (offset.js). A hole that
+   * closes up (narrower than the kerf) is drawn as it is; where a neck of the outline closes, what it cut off is cut
+   * inside.
+   */
+  const cutOf = new Map();
+  const cuts = (part) => {
+    if (!(kerf > 0)) return { outline: part.outline, holes: part.holes || [] };
+    let c = cutOf.get(part.id);
+    if (c) return c;
+    const outer = offsetLoop(part.outline, kerf / 2).sort((a, b) => Math.abs(loopArea(b)) - Math.abs(loopArea(a)));
+    const holes = (part.holes || []).flatMap((h) => { const o = offsetLoop(h, kerf / 2, true); return o.length ? o : [h]; });
+    c = { outline: outer[0] || part.outline, holes: [...outer.slice(1), ...holes] };
+    cutOf.set(part.id, c);
+    return c;
+  };
+  /** A part's outline and holes (or cut paths), moved by `at`. */
   const shape = (part, flip, at) => {
-    loop(part.outline, at, flip, DXF_LAYERS.outside);
-    for (const hole of part.holes || []) loop(hole, at, flip, DXF_LAYERS.inside);
+    const c = cuts(part);
+    loop(c.outline, at, flip, DXF_LAYERS.outside);
+    for (const hole of c.holes) loop(hole, at, flip, DXF_LAYERS.inside);
   };
   /** One loop, as polylines (lines and arcs) and splines. */
   const loop = (flat, at, flip, layer) => {
@@ -233,20 +259,21 @@ export function toDxf(data, layout, { sheet, gap = 50, blocks = true, frame = tr
     blockOf.set(key, name);
     return name;
   };
-  // (common-line cutting at kerf 0, where the drawn lines are the tool's path: the shared stretches are cut once, on
-  // COMMON, and left out of the parts' outsides)
+  // (common-line cutting where the drawn lines are the tool's path, at kerf 0 or with the kerf's cut paths: the shared
+  // stretches are cut once, on COMMON, and left out of the parts' outsides)
   const lines = common ? commonLines(data, layout, check.placed) : null;
-  const toolPaths = lines && kerfOf(data) === 0;
+  const toolPaths = lines && (kerfOf(data) === 0 || kerf > 0);
   for (const place of placements) {
     const part = parts.get(place.id);
     if (!part) throw new Error(`The layout names a part the export doesn't have: ${place.id}`);
     const flip = !!place.flip, angle = place.angle || 0, dx = place.x + originX(place.sheet ?? 0), dy = place.y;
-    const removed = toolPaths && sharedStretches(part.outline, mover(part, flip, angle, place.x, place.y),
+    const cut = cuts(part);
+    const removed = toolPaths && sharedStretches(cut.outline, mover(part, flip, angle, place.x, place.y),
       lines.sheets.find((x) => x.sheet === (place.sheet ?? 0))?.paths || []);
     if (removed && removed.some((r) => r.length)) {
       const at = mover(part, flip, angle, dx, dy);
-      cutLoop(part.outline, at, flip, DXF_LAYERS.outside, removed);
-      for (const hole of part.holes || []) loop(hole, at, flip, DXF_LAYERS.inside);
+      cutLoop(cut.outline, at, flip, DXF_LAYERS.outside, removed);
+      for (const hole of cut.holes) loop(hole, at, flip, DXF_LAYERS.inside);
       continue;
     }
     if (!blocks) { shape(part, flip, mover(part, flip, angle, dx, dy)); continue; }
@@ -306,6 +333,14 @@ function sharedStretches(flat, at, paths) {
     }
     return joined;
   });
+}
+
+/** The area of a loop of flat triples as chords (only to tell loops' sizes apart). */
+function loopArea(flat) {
+  let a = 0;
+  const n = flat.length / 3;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; a += flat[3 * i] * flat[3 * j + 1] - flat[3 * j] * flat[3 * i + 1]; }
+  return a / 2;
 }
 
 /** Points along a spline, within tol of it (halving each stretch until its middle is that close). */

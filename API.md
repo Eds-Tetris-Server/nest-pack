@@ -199,7 +199,7 @@ it on layer `0`, turned by its angle and moved: one object per copy in a CAD pro
 | --- | --- |
 | `CUT-OUTSIDE` (`outside`) | The parts' outlines. |
 | `CUT-INSIDE` (`inside`) | Their holes: cut these first. |
-| `COMMON` (`common`) | With `settings.commonLine` (or the `common` option): the shared cuts, each once, down the middle between two parts, where the tool's middle goes. With a kerf (`settings.kerf`, else the distance), `CUT-OUTSIDE` keeps every outline whole: in CAM, cut `COMMON` with no tool compensation instead of those stretches of the outlines. With kerf 0 (the drawn lines are the tool's path), those stretches are left out of `CUT-OUTSIDE` (such a copy is written out, not as an `INSERT`, in open pieces), so the file is cut as it is. |
+| `COMMON` (`common`) | With `settings.commonLine` (or the `common` option): the shared cuts, each once, down the middle between two parts, where the tool's middle goes. With a kerf (`settings.kerf`, else the distance), `CUT-OUTSIDE` keeps every outline whole: in CAM, cut `COMMON` with no tool compensation instead of those stretches of the outlines. With kerf 0 (the drawn lines are the tool's path), or with the `kerf` option (the cut paths), those stretches are left out of `CUT-OUTSIDE` (such a copy is written out, not as an `INSERT`, in open pieces), so the file is cut as it is. |
 | `SHEET` | Each sheet's edges (`frame`), to see where a sheet starts and ends: don't cut it. |
 | `NO-GO`, `LABEL` | Only with the options below, for looking at: don't cut them. |
 
@@ -213,6 +213,7 @@ it on layer `0`, turned by its angle and moved: one object per copy in a CAD pro
 | `labels` | `false` | Each copy's id at the middle of its box, 5 mm text, on `LABEL`. |
 | `splineTolerance` | | mm: splines as polyline points within this, for software that can't read DXF splines. |
 | `common` | `settings.commonLine` | The shared cuts, on `COMMON`. |
+| `kerf` | 0 | mm: kerf compensation, for a tool that cuts on the drawn line (a laser). Every outline is drawn `kerf / 2` outside its part and every hole `kerf / 2` inside it, so the parts come out true: lines moved along their normals, arcs about their centres, outside corners rounded by `kerf / 2` (the beam's path; the part's corner stays sharp), inside corners met; splines become chords (within 0.001 mm, holding the part). A hole narrower than the kerf is drawn as it is. With `settings.commonLine` it must be the export's kerf (else an Error), and the parts sharing a cut then meet on `COMMON`: each shared stretch is cut once. (`offsetLoop(loop, d, hole?)` gives one loop's path.) |
 
 It throws an Error (its message is for the user) when `checkLayout` finds a problem: a layout that breaks a rule isn't cut. The
 drawing is the export's shapes, so it is only as right as they are: parts cut straight through. A part the feature

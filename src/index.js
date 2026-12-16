@@ -7,6 +7,7 @@ export { QUIET, LEVELS, EARLIER_SHEETS } from "./packer.js";
 export { svg } from "./draw.js";
 export { frameSvg } from "./frame.js";
 export { toDxf, DXF_LAYERS } from "./dxf.js";
+export { offsetLoop } from "./offset.js";
 export { commonLines, shareCuts } from "./commonline.js";
 
 /**
