@@ -93,6 +93,9 @@ export function request(data, { seed = 1, pass = 0, seconds = 300, open = false 
       copies: p.copies,
       angles: anglesFor(p, step),
       flip: p.up === "any",
+      // (turned over across 90° less its squared angle, so a turned-over copy lies square too: anglesFor turns it from
+      // its smallest box, and a mirror reverses the slant, so across 90° it lay at twice the slant)
+      ...(p.up === "any" && !p.angles && squared(p).angle ? { mirror: 90 - squared(p).angle } : {}),
     })),
   };
 }

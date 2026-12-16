@@ -273,7 +273,7 @@ impl Filler<'_, '_> {
                     ty: pi.transformation.translation.1 as f64,
                 };
                 let pp = &self.req.parts[p];
-                let at = to_layout(&placed, &crate::Part { outline: vec![], w: pp.w, copies: 0, angles: pp.angles.clone(), flip: pp.flip }, 0, 0.0);
+                let at = to_layout(&placed, &crate::Part { outline: vec![], w: pp.w, copies: 0, angles: pp.angles.clone(), flip: pp.flip, mirror: 90.0 }, 0, 0.0);
                 // (a filled copy goes in first, with what is in it; turned over, only one holding nothing that has to face
                 // up, or none: see `take_ready`)
                 let inside = if take {

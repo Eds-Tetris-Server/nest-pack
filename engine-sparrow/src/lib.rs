@@ -57,6 +57,23 @@ pub struct Part {
     pub angles: Vec<f64>,
     /// May it be turned over (Sheet layout's "up": "any")?
     pub flip: bool,
+    /// The axis (degrees) it is turned over across, then turned by one of `angles`: 90 (x → −x) unless its angles start
+    /// from a slant (nest-pack's squared box, `a`): then 90 − a, so a turned-over copy lies square too (across 90 it
+    /// would lie at twice the slant).
+    #[serde(default = "square_axis")]
+    pub mirror: f64,
+}
+
+fn square_axis() -> f64 {
+    90.0
+}
+
+impl Part {
+    /// The angles a turned-over copy may lie at in nest-pack's terms (mirrored x → w − x, then turned): jagua-rs turns
+    /// it by r + 2·mirror after its x-axis reflection, nest-pack's angle is that plus 180.
+    pub(crate) fn flipped_angles(&self) -> Vec<f64> {
+        self.angles.iter().map(|r| r + 2.0 * self.mirror + 180.0).collect()
+    }
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -290,7 +307,7 @@ pub(crate) fn to_layout(p: &Placed, part: &Part, sheet: usize, inset: f64) -> Pl
     } else {
         (p.rotation, p.tx, p.ty)
     };
-    let snapped = snap(angle, &part.angles);
+    let snapped = if p.reflected { snap(angle, &part.flipped_angles()) } else { snap(angle, &part.angles) };
     // turn about the part's origin by the snapped angle: the move stays as it is (the difference is far below 1 µm)
     let round = |v: f64| (v * 1000.0).round() / 1000.0;
     Placement { part: p.part, sheet, x: round(x + inset), y: round(y + inset), angle: round(snapped), flip: p.reflected }
@@ -306,7 +323,7 @@ fn instance(req: &Request, copies: &[u64], height: f64) -> Result<SPInstance> {
         .map(|(i, p)| {
             let mut orientation = serde_json::json!({ "rotation": { "mode": "discrete", "angles": p.angles } });
             if p.flip {
-                orientation["reflection_axes"] = serde_json::json!([90.0]);
+                orientation["reflection_axes"] = serde_json::json!([p.mirror]);
             }
             serde_json::json!({
                 "id": i,
@@ -354,7 +371,7 @@ thread_local! {
 fn cached_instance(req: &Request, copies: &[u64], height: f64) -> Result<SPInstance> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    serde_json::to_string(&(&req.parts.iter().map(|p| (&p.outline, &p.angles, p.flip, p.copies)).collect::<Vec<_>>(), req.distance, height, req.poles, req.keep_notches))?
+    serde_json::to_string(&(&req.parts.iter().map(|p| (&p.outline, &p.angles, p.flip, p.mirror, p.copies)).collect::<Vec<_>>(), req.distance, height, req.poles, req.keep_notches))?
         .hash(&mut h);
     let key = h.finish();
     if let Some(hit) = PARTS.with(|c| c.borrow().iter().find(|(k, _)| *k == key).map(|(_, i)| i.clone())) {
