@@ -32,7 +32,7 @@ This file is all you need to write either side. "Must" is a rule the other side 
 
 | Field | | |
 | --- | --- | --- |
-| `format` | required | `"nest-layout 4"`. Older features write `"nest-layout 3"`, which has no [`keepOut`, `maxSheets`, `partsInHoles`, `commonLine` or `kerf`](#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4). |
+| `format` | required | `"nest-layout 4"`. Older features write `"nest-layout 3"`, which has no [`keepOut`, `maxSheets`, `partsInHoles`, `commonLine`, `kerf` or `freeSide`](#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4). |
 | `units` | required | `"mm"`, always. |
 | `settings.sheet` | required | `{ "width", "height", "margin" }`. Every sheet is this size. Width and height over 0, margin 0 or more and less than half of each. |
 | `settings.distance` | required | The smallest gap between two parts, 0 or more. |
@@ -57,8 +57,8 @@ The export holds the shapes **as they are**: no spacing added, no curves turned 
 flattening curves are the layout tool's job.
 
 **Reading versions:** refuse a `format` you don't know, and say which ones you read. Never read a newer one as an older
-one: you would miss rules, such as no-go zones. A `nest-layout 3` with `keepOut`, `maxSheets`, `partsInHoles`, `commonLine` or `kerf` in it, even empty, is a
-mistake: refuse it. Apart from those four settings, 3 and 4 are read the same way.
+one: you would miss rules, such as no-go zones. A `nest-layout 3` with `keepOut`, `maxSheets`, `partsInHoles`, `commonLine`, `kerf` or `freeSide` in it, even empty, is a
+mistake: refuse it. Apart from those six settings, 3 and 4 are read the same way.
 
 **Limits.** nest-pack reads at most 1000 copies in one export, all parts together, splines of degree 1 to 25, and zones on sheets 0 to 999. Other
 tools may differ, but a feature does well to stay within these and to say so when a job is bigger.
@@ -143,7 +143,7 @@ function splinePoint({ degree: p, knots, points, weights }, u) {
 
 ## No-go zones, the sheet limit and parts in holes (`nest-layout 4`)
 
-Four optional settings, new in `nest-layout 4`.
+Six optional settings, new in `nest-layout 4`.
 
 **`settings.keepOut`**: a list of places where no part may lie: an area already used, a clamp, or everything outside a sheet
 that isn't a rectangle.
@@ -190,6 +190,12 @@ What counts as shared (nest-pack's `commonLines`, after Nestbolt's): two straigh
 that overlap by at least 10 mm, their middle lines (each edge moved out by `kerf / 2`) at most 0.01 mm apart. Arcs, splines,
 holes and the sheet's edges never share. A tool that writes the cuts (nest-pack's DXF) draws each shared stretch once, on its
 middle line; at `kerf` 0 it also leaves those stretches out of the parts' outlines, so nothing is cut twice.
+
+**`settings.freeSide`**: `"right"`, `"left"`, `"top"` or `"bottom"`: the side of the **last** sheet to keep clear, for parts
+added later. The layout tool packs the last sheet's parts against the opposite side, so a rectangle the sheet's full height
+(for right and left) or full width (for top and bottom) stays empty at that side, as big as it can make it. Earlier sheets
+are filled as full as ever. Left out, the tool picks the side itself. Any layout is right either way, so a tool that can't
+may ignore it.
 
 ## The layout
 

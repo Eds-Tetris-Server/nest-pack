@@ -55,7 +55,10 @@ library, the WebAssembly and the licences are inside it, and the sheet window (w
   pushed in one at a time with sparrow's separator, which moves the parts apart again or gives up (the copy waits for a
   later sheet). The first pass skips the pushing and gives a whole layout within seconds; later passes use other seeds
   (another last sheet) and push harder (fewer sheets), on the helper workers, and the best is kept: fewest sheets, then
-  the least of the last sheet's width. Outlines are the 0.1 mm packing polygons, simplified within 0.1 mm while still
+  the least of the last sheet's width. The engine always presses toward x = 0 and keeps the strip at the right clear; a job is
+  packed turned by quarter turns (`turn.js`) so that the export's `settings.freeSide` is that right side (`top`: a quarter
+  turn, `left`: a half, `bottom`: three quarters), and turned back before it leaves. Without `freeSide`, a sheet taller
+  than wide is turned a quarter turn (filled along its long edge, the offcut at the top). Outlines are the 0.1 mm packing polygons, simplified within 0.1 mm while still
   holding the part; jagua-rs grows each by half the distance (plus 5 µm). Parts are read in once per worker, so later
   passes are quick (on 160 robot plates: about 6 s to read them in, 0.3 s for a quick pass). Parts without a grain are
   tried at quarter turns from where their box is smallest, whatever angle they are drawn at (on 171 robot plates turned

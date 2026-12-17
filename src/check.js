@@ -8,7 +8,7 @@
 import { closeOnlyAtCuts, kerfOf } from "./commonline.js";
 import { angleAllowed, mirrorLoop, partLoops } from "./format.js";
 import { zoneArea, zonesOn } from "./zones.js";
-import { isTall, turnData, placedTurned } from "./turn.js";
+import { turnsOf, turnData, placedTurned } from "./turn.js";
 import { ClipperLib } from "./vendor/clipper.js";
 
 const TOL = 1e-6;
@@ -301,8 +301,9 @@ function sameSettings(a, b) {
  */
 export function lastSheetUse(data, placed) {
   if (!placed.length) return null;
-  // (a tall sheet is filled along its long edge, from the bottom: measured on it turned, as it is packed)
-  if (isTall(data)) return lastSheetUse(turnData(data), placedTurned(placed, data));
+  // (measured as it is packed: turned so the side kept free is the right, turn.js; a tall sheet without freeSide is
+  // filled along its long edge, from the bottom)
+  if (turnsOf(data)) return lastSheetUse(turnData(data), placedTurned(placed, data));
   const W = data.settings.sheet.width, m = data.settings.sheet.margin;
   const sheet = Math.max(...placed.map((p) => p.sheet));
   const H = data.settings.sheet.height;

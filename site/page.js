@@ -26,6 +26,7 @@ function fromHash() {
   }
   $("nestin").value = text;
   holesFromExport(text);
+  sideFromExport(text);
   start();
 }
 addEventListener("hashchange", fromHash);
@@ -49,6 +50,26 @@ function holesMark() {
 }
 $("nestin").addEventListener("input", () => holesFromExport($("nestin").value));
 $("nestholes").addEventListener("change", holesMark);
+
+// The side of the last sheet kept free is the export's too (settings.freeSide), the same way: "automatic" when the
+// export doesn't say, and "(override)" when the box says otherwise than the export.
+let sideSaid = "";
+function sideFromExport(text) {
+  sideSaid = "";
+  try {
+    const said = JSON.parse(text)?.settings?.freeSide;
+    if (["right", "left", "top", "bottom"].includes(said)) sideSaid = said;
+  } catch {
+    // (not JSON: parseExport says so when it nests)
+  }
+  $("nestside").value = sideSaid;
+  sideMark();
+}
+function sideMark() {
+  $("nestsideoverride").hidden = $("nestside").value === sideSaid;
+}
+$("nestin").addEventListener("input", () => sideFromExport($("nestin").value));
+$("nestside").addEventListener("change", sideMark);
 
 // ---------------------------------------------------------------- nesting
 
@@ -229,10 +250,12 @@ function start() {
   $("nestproblem").hidden = true;
   const text = $("nestin").value.trim();
   let parsed = parseExport(text);
-  // (the box's answer goes in the export as its settings.partsInHoles; a "nest-layout 3" export, which can't carry it,
-  // is read as 4, which differs from 3 only by the settings it adds)
+  // (the boxes' answers go in the export as its settings.partsInHoles and settings.freeSide; a "nest-layout 3" export,
+  // which can't carry them, is read as 4, which differs from 3 only by the settings it adds)
   if (!parsed.error) {
-    parsed = parseExport({ ...parsed.data, format: "nest-layout 4", settings: { ...parsed.data.settings, partsInHoles: $("nestholes").checked } });
+    const { freeSide: _side, ...settings } = parsed.data.settings;
+    const side = $("nestside").value;
+    parsed = parseExport({ ...parsed.data, format: "nest-layout 4", settings: { ...settings, partsInHoles: $("nestholes").checked, ...(side ? { freeSide: side } : {}) } });
   }
   if (parsed.error && cutOff(text)) parsed.error = cutOffMessage(text);
   if (!parsed.error && !canWatch() && (parsed.data.settings.keepOut?.length || parsed.data.settings.maxSheets)) {
@@ -304,6 +327,7 @@ async function openFile(file) {
   if (!file) return;
   $("nestin").value = (await file.text()).trim();
   holesFromExport($("nestin").value);
+  sideFromExport($("nestin").value);
   start();
 }
 $("nestopen").addEventListener("click", () => $("nestfile").click());
@@ -321,6 +345,7 @@ async function loadDemo(file = "demo.json") {
     if (!response.ok) throw new Error(response.statusText);
     $("nestin").value = (await response.text()).trim();
     holesFromExport($("nestin").value);
+    sideFromExport($("nestin").value);
   } catch {
     $("nestproblem").textContent = "The demo could not be loaded.";
     $("nestproblem").hidden = false;

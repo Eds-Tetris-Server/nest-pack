@@ -1,7 +1,7 @@
 // Draws placed parts on their sheets, as SVG text, arcs as arcs. y up on the sheet, so it is flipped here.
 
 import { zoneLoops } from "./zones.js";
-import { isTall, turnData, placedTurned } from "./turn.js";
+import { isTall, turnData, placedTurned, forDrawing } from "./turn.js";
 
 export const TITLE = 34;           // mm above each sheet, for its name
 
@@ -17,9 +17,11 @@ const n = (v) => +v.toFixed(2);
  */
 export function svg(data, placed, sheets, from = 0, { lying = false, common } = {}) {
   if (lying && isTall(data)) {
+    // (drawn lying whichever side the packing keeps free: forDrawing)
+    const d = forDrawing(data);
     const W = data.settings.sheet.width;
     const turned = common && common.map((c) => ({ ...c, paths: c.paths.map((path) => path.map((q) => ({ x: q.y, y: W - q.x }))) }));
-    return svg(turnData(data), placedTurned(placed, data), sheets, from, { common: turned });
+    return svg(turnData(d), placedTurned(placed, d), sheets, from, { common: turned });
   }
   const W = data.settings.sheet.width, H = data.settings.sheet.height, m = data.settings.sheet.margin;
   const count = Math.max(sheets || 1, ...placed.map((p) => p.sheet + 1));

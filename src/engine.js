@@ -13,7 +13,7 @@
 import { outerNfp } from "./shapes.js";
 import { pack as svgnest } from "./packer.js";
 import * as sparrow from "./sparrow.js";
-import { isTall, turnData, layoutBack } from "./turn.js";
+import { turnsOf, turnData, layoutBack } from "./turn.js";
 import { checkLayout } from "./check.js";
 import { commonLines, shareCuts } from "./commonline.js";
 
@@ -24,8 +24,9 @@ import { commonLines, shareCuts } from "./commonline.js";
  */
 export const SHARE_PART = 0.1, SHARE_MIN = 250, SHARE_MS = 5000;
 
-// (a sheet taller than wide is packed turned, so the parts are pressed along its long edge: turn.js. Its bests and
-// frames are turned back here, before anything outside the engine sees them.)
+// (a job is packed turned so that the side to keep free, settings.freeSide, is the right; without it, a sheet taller
+// than wide is turned so the parts are pressed along its long edge: turn.js. Its bests and frames are turned back
+// here, before anything outside the engine sees them.)
 export function pack(data, options) {
   if (data.settings.commonLine !== true) return packTurned(data, options);
   // (the result's best is the last one onBest got, its cuts shared)
@@ -37,7 +38,7 @@ export function pack(data, options) {
 }
 
 function packTurned(data, options) {
-  if (!isTall(data)) return packWide(data, options);
+  if (!turnsOf(data)) return packWide(data, options);
   const back = (x) => x && { ...x, layout: layoutBack(x.layout, data) };
   const result = packWide(turnData(data), {
     ...options,

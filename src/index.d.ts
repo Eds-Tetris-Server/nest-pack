@@ -5,7 +5,7 @@ export type Spline = { degree: number; knots: number[]; points: number[]; weight
 export type Loop = (number | Spline)[];
 
 export interface Sheet { width: number; height: number; margin: number }
-export interface Settings { sheet: Sheet; distance: number; grain?: string; keepOut?: Zone[]; maxSheets?: number; partsInHoles?: boolean; commonLine?: boolean; kerf?: number; [key: string]: unknown }
+export interface Settings { sheet: Sheet; distance: number; grain?: string; keepOut?: Zone[]; maxSheets?: number; partsInHoles?: boolean; commonLine?: boolean; kerf?: number; freeSide?: "right" | "left" | "top" | "bottom"; [key: string]: unknown }
 /** "nest-layout 4": a no-go zone, in sheet coordinates (no part in it, or closer than the distance; its holes are free).
  * sheet: one or a list, from 0; left out: every sheet. */
 export interface Zone { sheet?: number | number[]; outline: Loop; holes?: Loop[] }

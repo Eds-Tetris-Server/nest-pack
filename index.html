@@ -73,6 +73,14 @@
         <button type="button" class="linkish small" id="nestopen">Open a file…</button>
         <input type="file" id="nestfile" accept=".json,.txt,application/json,text/plain" hidden>
         <label class="small watch"><input type="checkbox" id="nestholes" checked> Parts in holes<span id="nestholesoverride" hidden> (override)</span></label>
+        <label class="small watch">Keep free
+          <select class="small" id="nestside" aria-label="Side of the last sheet to keep free">
+            <option value="" selected>automatic</option>
+            <option value="right">right</option>
+            <option value="left">left</option>
+            <option value="top">top</option>
+            <option value="bottom">bottom</option>
+          </select><span id="nestsideoverride" hidden> (override)</span></label>
         <span class="small">Runs locally, might take a while.</span>
       </div>
       <p class="problem" id="nestproblem" role="alert" hidden></p>

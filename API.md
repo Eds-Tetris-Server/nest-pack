@@ -182,7 +182,7 @@ cuts two parts share in a layout, the export's `kerf` (else its `distance`) bein
 `lastSheetUse(data, placed)` → `{ sheet, covered, used, free, efficiency }`, or `null` with nothing placed
 
 How full it is. `efficiency` (0 to 1) is for the whole layout: the parts' area over the sheet area used, without no-go zones and without the free strip at
-the end of the last sheet. The others are about the last sheet: its number, the share of its area covered, the share of its width used, and the mm free at its right (on a sheet taller than wide: its height, and the mm free at its top).
+the end of the last sheet. The others are about the last sheet: its number, the share of its area covered, the share of its width used, and the mm free at its right (on a sheet taller than wide: its height, and the mm free at its top). With the export's [`settings.freeSide`](FORMAT.md#no-go-zones-the-sheet-limit-and-parts-in-holes-nest-layout-4), `used` and `free` are measured toward that side instead: the share of the sheet across from it that is used, and the mm free at it. `startNesting` keeps that side of the last sheet clear.
 
 ## toDxf
 

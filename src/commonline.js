@@ -9,7 +9,7 @@
 // MIN_SHARED mm and their middle lines (each edge moved out by half the kerf) are within COLLINEAR mm of each other.
 
 import { gap, overlaps, placeLayout } from "./check.js";
-import { isTall } from "./turn.js";
+import { turnsOf } from "./turn.js";
 import { angleAllowed, partLoops } from "./format.js";
 import { zonesOn } from "./zones.js";
 
@@ -414,13 +414,14 @@ export function shareCuts(data, layout, { until = Infinity, passes = 4, seed = 0
   const d = data.settings.distance, k = kerfOf(data), { width: W, height: H, margin: m } = data.settings.sheet, TOL = 1e-6;
   const parts = placedEdges(items, k);
   items.forEach((item, i) => { parts[i].holes = holesLength(item); });
-  // (the material used, in sheets: lastSheetUse's sheet + used, from the boxes alone; a sheet taller than wide is
-  // filled along its height)
-  const tall = isTall(data), L = tall ? H : W;
+  // (the material used, in sheets: lastSheetUse's sheet + used, from the boxes alone, measured away from the side the
+  // packing keeps free: turn.js's turns. Without freeSide, a sheet taller than wide is filled along its height)
+  const turns = turnsOf(data), L = turns % 2 ? H : W;
+  const reach = [(b) => b.x1, (b) => b.y1, (b) => W - b.x0, (b) => H - b.y0][turns];
   const material = () => {
     let last = -1, far = -Infinity;
     for (const it of items) {
-      const f = tall ? it.box.y1 : it.box.x1;
+      const f = reach(it.box);
       if (it.sheet > last) { last = it.sheet; far = f; } else if (it.sheet === last) far = Math.max(far, f);
     }
     return last + Math.min(1, Math.max(0, (far - m) / (L - 2 * m)));
